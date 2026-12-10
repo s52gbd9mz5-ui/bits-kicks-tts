@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bits &amp; Kicks TTS</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e8eaf0; --muted: #9098a9; --twitch: #9146ff; --kick: #53fc18; --manual: #f5a524;
+    --danger: #ff5d5d; --ok: #3ddc84; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: #4a5263; }
+  button.primary { background: #2b3445; }
+  button.danger { color: var(--danger); }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  button.on { background: #3a2a10; border-color: var(--manual); color: var(--manual); }
+  input[type=text], input[type=number], select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; width: 100%; }
+  textarea { resize: vertical; min-height: 54px; }
+  label { display: block; color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+  label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; }
+  .wrap { max-width: 1150px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  h1 { font-size: 17px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+  .dot.live { background: var(--ok); } .dot.connecting { background: #e5c100; } .dot.error { background: var(--danger); }
+  .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; text-transform: uppercase; letter-spacing: .04em; }
+  .tag.twitch { background: var(--twitch); color: #fff; } .tag.kick { background: var(--kick); color: #000; } .tag.manual { background: var(--manual); color: #000; }
+  .list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow: auto; }
+  .item { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 8px 10px; background: var(--panel2); border-radius: 8px; border-left: 3px solid var(--line); }
+  .item.twitch { border-left-color: var(--twitch); } .item.kick { border-left-color: var(--kick); } .item.manual { border-left-color: var(--manual); }
+  .item .who { font-weight: 600; } .item .amt { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .item .msg { color: #c8ccd6; word-break: break-word; }
+  .item .btns { display: flex; gap: 4px; }
+  .empty { color: var(--muted); font-style: italic; padding: 6px 2px; }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary h2::after { content: "▸"; } details[open] > summary h2::after { content: "▾"; }
+  .log { font: 12px/1.4 Consolas, monospace; color: var(--muted); max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .kbd { font: 11px Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+  /* Now playing card (also the on-stream overlay) */
+  .now { position: relative; overflow: hidden; border-radius: 12px; padding: 14px 16px 18px; background: #11141a; border: 1px solid var(--line); min-height: 96px; }
+  .now.twitch { border-color: var(--twitch); box-shadow: 0 0 0 1px var(--twitch) inset; }
+  .now.kick { border-color: var(--kick); box-shadow: 0 0 0 1px var(--kick) inset; }
+  .now.manual { border-color: var(--manual); }
+  .now .head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+  .now .head .who { font-weight: 700; }
+  .now .head .amt { color: var(--muted); }
+  .now .body { margin-top: 8px; font-size: 17px; word-break: break-word; }
+  .now .idle { color: var(--muted); font-style: italic; }
+  .bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--muted); transition: width .2s linear; }
+  .now.twitch .bar { background: var(--twitch); } .now.kick .bar { background: var(--kick); } .now.manual .bar { background: var(--manual); }
+
+  #standby { position: fixed; top: 0; left: 0; right: 0; z-index: 11; background: #1d2a44; border-bottom: 1px solid #4a6fb3; padding: 10px 14px; text-align: center; }
+  #unlock { position: fixed; inset: auto 12px 12px 12px; z-index: 10; background: #3a2a10; border: 1px solid var(--manual); color: #ffd48a; padding: 10px 14px; border-radius: 10px; cursor: pointer; text-align: center; }
+
+  /* Overlay mode: transparent page, only the card while something is speaking */
+  body.overlay { background: transparent; }
+  body.overlay .wrap > *:not(#nowCard) { display: none; }
+  body.overlay #nowCard { background: transparent; border: 0; padding: 0; margin: 0; }
+  body.overlay #nowCard > h2, body.overlay #nowCard .controls { display: none; }
+  body.overlay .now { background: rgba(10,12,16,.88); font-size: 120%; transition: opacity .3s, transform .3s; }
+  body.overlay .now.is-idle { opacity: 0; transform: translateY(10px); }
+  body.overlay #unlock, body.overlay #standby { display: none; }
+  #overlayToggle { display: none; }
+  body.overlay #overlayToggle { display: block; position: fixed; top: 6px; right: 6px; opacity: 0; }
+  body.overlay #overlayToggle:hover { opacity: 1; }
+</style>
+</head>
+<body>
+<button id="overlayToggle" class="small" title="Show controls">⚙ Controls</button>
+<div class="wrap">
+  <header>
+    <h1>Bits &amp; Kicks TTS</h1>
+    <div class="pills">
+      <span class="pill"><span class="dot" id="twDot"></span><span id="twStatus">Twitch: off</span></span>
+      <span class="pill"><span class="dot" id="kkDot"></span><span id="kkStatus">Kick: off</span></span>
+      <span class="pill" id="queueCount">Queue: 0</span>
+    </div>
+  </header>
+
+  <div class="card" id="nowCard">
+    <h2>Now speaking</h2>
+    <div class="now is-idle" id="now">
+      <div class="idle">Nothing playing. Waiting for bits or Kicks…</div>
+      <div class="bar" id="bar"></div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="skipBtn" title="Shortcut: S">⏭ Skip <span class="kbd">S</span></button>
+      <button id="pauseBtn" title="Shortcut: P">⏸ Pause queue <span class="kbd">P</span></button>
+      <button id="replayBtn" title="Shortcut: R">↻ Replay last <span class="kbd">R</span></button>
+      <button class="danger" id="clearBtn">🗑 Clear queue</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Up next <span id="queueSum"></span></h2>
+        <div class="list" id="queueList"></div>
+      </div>
+      <div class="card">
+        <h2>Test &amp; manual</h2>
+        <div class="controls" style="margin-top:0">
+          <button id="testTw">Test Twitch cheer</button>
+          <button id="testKk">Test Kick Kicks</button>
+        </div>
+        <label for="sayText">Say something (goes to the queue)</label>
+        <div style="display:flex; gap:8px">
+          <input type="text" id="sayText" placeholder="Type and press Enter">
+          <button id="sayBtn">Add</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Recently played</h2>
+        <div class="list" id="historyList"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Channels</h2>
+        <div class="row2">
+          <div>
+            <label for="s_twitch">Twitch channel</label>
+            <input type="text" id="s_twitch" data-key="twitch" placeholder="yourname">
+            <label class="check"><input type="checkbox" data-key="twitchOn"> Read Twitch bits</label>
+          </div>
+          <div>
+            <label for="s_kick">Kick channel</label>
+            <input type="text" id="s_kick" data-key="kick" placeholder="yourname">
+            <label class="check"><input type="checkbox" data-key="kickOn"> Read Kick Kicks</label>
+          </div>
+        </div>
+        <div class="row2">
+          <div><label>Minimum bits</label><input type="number" min="1" data-key="minBits"></div>
+          <div><label>Minimum Kicks</label><input type="number" min="1" data-key="minKicks"></div>
+        </div>
+        <div class="controls"><button class="primary" id="reconnectBtn">Reconnect</button><button id="copyLinkBtn">Copy OBS link</button><button id="copyCtlBtn">Copy link with controls</button></div>
+        <div class="hint" id="copyHint"></div>
+      </div>
+
+      <div class="card">
+        <h2>Voice</h2>
+        <label>Engine</label>
+        <select data-key="engine">
+          <option value="se">Brian (StreamElements, needs your SE token)</option>
+          <option value="piper">Alan, built-in British voice (no token needed)</option>
+          <option value="browser">This browser's voices (not heard by OBS directly)</option>
+        </select>
+        <div id="piperBox">
+          <label id="piperLabel">Voice</label>
+          <select data-key="piperVoice" id="piperVoice"></select>
+          <div class="hint" id="piperStatus">Voice not loaded yet</div>
+          <div class="hint">Downloads once (about 60 MB), then it's stored. In OBS, tick <b>Control audio via OBS</b> on the browser source.</div>
+        </div>
+        <div id="seVoices">
+          <label>StreamElements JWT token</label>
+          <input type="password" data-key="seToken" placeholder="Paste from streamelements.com → Account → Channels → Show secrets" autocomplete="off">
+          <div class="hint" id="seStatus"></div>
+          <div class="hint">On streamelements.com: <b>Account → Channels → Show secrets → JWT Token</b>, copy it and paste it here. It stays on this computer, but it is also put in the OBS link, so don't share that link. Until it's set, or if StreamElements ever refuses, Alan reads the message instead and the log says why.</div>
+          <div class="row2">
+            <div><label>Twitch voice</label><select data-key="twitchVoice" class="seVoice"></select></div>
+            <div><label>Kick voice</label><select data-key="kickVoice" class="seVoice"></select></div>
+          </div>
+        </div>
+        <div id="brVoices"><label>Voice (also used as the backup)</label><select data-key="browserVoice" id="browserVoice"></select>
+          <div class="hint" id="voiceInfo"></div></div>
+        <label>Volume: <span id="volVal"></span>%</label>
+        <input type="range" min="0" max="100" data-key="volume" style="width:100%">
+        <label>Speed: <span id="rateVal"></span>×</label>
+        <input type="range" min="0.5" max="1.5" step="0.05" data-key="rate" style="width:100%">
+        <label class="check" style="margin-top:8px"><input type="checkbox" data-key="chime"> Play a short chime before each message</label>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary><h2>What gets read</h2></summary>
+          <label>Twitch format <span class="hint">({user} {amount} {message})</span></label>
+          <input type="text" data-key="twitchFormat">
+          <label>Kick format <span class="hint">({user} {amount} {gift} {message})</span></label>
+          <input type="text" data-key="kickFormat">
+          <div class="row2">
+            <div><label>Max message length (characters)</label><input type="number" min="10" data-key="maxChars"></div>
+            <div><label>Auto-skip after (seconds, 0 = never)</label><input type="number" min="0" data-key="maxSeconds"></div>
+          </div>
+          <div class="row2">
+            <div><label>Pause between messages (seconds)</label><input type="number" min="0" step="0.5" data-key="gap"></div>
+            <div></div>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" data-key="stripLinks"> Don't read links</label>
+          <label class="check"><input type="checkbox" data-key="stripCheermotes"> Don't read cheer emotes (Cheer100 etc.)</label>
+          <label class="check"><input type="checkbox" data-key="stripRepeats"> Shorten spam (aaaaaaa → aaa)</label>
+          <label>Banned words (comma separated, replaced with "beep")</label>
+          <textarea data-key="bannedWords" placeholder="word1, word2"></textarea>
+          <label>Ignored users (comma separated)</label>
+          <textarea data-key="blockedUsers" placeholder="somebot, troll123"></textarea>
+        </details>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary><h2>Chat commands</h2></summary>
+          <label class="check"><input type="checkbox" data-key="cmdsOn"> Let mods control TTS from Twitch and Kick chat</label>
+          <div class="row2">
+            <div><label>Skip</label><input type="text" data-key="cmdSkip"></div>
+            <div><label>Pause</label><input type="text" data-key="cmdPause"></div>
+          </div>
+          <div class="row2">
+            <div><label>Resume</label><input type="text" data-key="cmdResume"></div>
+            <div><label>Clear queue</label><input type="text" data-key="cmdClear"></div>
+          </div>
+          <div class="hint">You (the broadcaster) and your mods can always use these. Leave a box empty to turn that command off.</div>
+          <label class="check" style="margin-top:8px"><input type="checkbox" data-key="cmdVips"> VIPs can use them too</label>
+          <label>Also allow these users (comma separated)</label>
+          <textarea data-key="cmdUsers" placeholder="trustedfriend, editor"></textarea>
+        </details>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary><h2>Advanced (Kick)</h2></summary>
+          <div class="hint">Leave these blank: the page looks them up from the channel name. Fill them in only if the lookup fails (open kick.com/api/v2/channels/YOURNAME and copy <b>id</b> and <b>chatroom.id</b>).</div>
+          <div class="row2">
+            <div><label>Kick channel ID</label><input type="text" data-key="kickChannelId"></div>
+            <div><label>Kick chatroom ID</label><input type="text" data-key="kickChatroomId"></div>
+          </div>
+          <div class="row2">
+            <div><label>Kick Pusher key</label><input type="text" data-key="kickKey"></div>
+            <div><label>Pusher cluster</label><input type="text" data-key="kickCluster"></div>
+          </div>
+          <div class="controls"><button class="small" id="resetBtn">Reset all settings</button></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary><h2>Connection log</h2></summary>
+          <div class="log" id="log"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="standby" hidden>⏸ This page is already open in another tab or window, so this copy is on standby (so nothing gets read twice).
+  <button id="takeOver" class="small">Use this one instead</button></div>
+<div id="unlock" hidden>🔊 Click here once to allow sound. Browsers block audio until you click the page (OBS doesn't need this).</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+/* ---------- settings ---------- */
+const DEFAULTS = {
+  twitch: '', kick: '', twitchOn: true, kickOn: true, minBits: 1, minKicks: 1,
+  engine: 'se', piperVoice: 'en_GB-alan-medium', settingsVersion: 3, seToken: '', twitchVoice: 'Brian', kickVoice: 'Brian', browserVoice: '', volume: 80, rate: 1, chime: true,
+  twitchFormat: '{user} cheered {amount}. {message}',
+  kickFormat: '{user} cheered {amount}. {message}',
+  maxChars: 250, maxSeconds: 0, gap: 1,
+  stripLinks: true, stripCheermotes: true, stripRepeats: true, bannedWords: '', blockedUsers: '',
+  cmdsOn: true, cmdSkip: '!skiptts', cmdPause: '!pausetts', cmdResume: '!resumetts', cmdClear: '!cleartts', cmdVips: false, cmdUsers: '',
+  kickChannelId: '', kickChatroomId: '', kickKey: '34bf7a0ff419a2a775b9', kickCluster: 'us2'
+};
+const STORE = 'bitsKicksTTS.settings', QSTORE = 'bitsKicksTTS.queue';
+// Storage can be full or blocked; the page must keep working either way.
+function load(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function store(k, v) { try { localStorage.setItem(k, v); } catch {} }
+let S = { ...DEFAULTS, ...safeJSON(load(STORE)) };
+// Settings passed in the link (#cfg=...) win, so an OBS browser source can carry its own setup.
+const hashCfg = new URLSearchParams(location.hash.slice(1)).get('cfg');
+// Applied once per link, so changes you make afterwards on this device aren't undone by a reload.
+if (hashCfg && load('bitsKicksTTS.appliedCfg') !== hashCfg) {
+  S = { ...S, ...safeJSON(hashCfg) };
+  store('bitsKicksTTS.appliedCfg', hashCfg); store(STORE, JSON.stringify(S));
+}
+// Older versions saved the browser voice as the default; switch those once to the voice OBS can hear.
+if (!S.settingsVersion || S.settingsVersion < 3) { if (S.engine === 'browser' || S.engine === 'piper') S.engine = 'se'; S.settingsVersion = 3; }
+// Older versions of this page saved a different wording; move those to the new default.
+if (S.twitchFormat === '{user} cheered {amount} bits. {message}') S.twitchFormat = DEFAULTS.twitchFormat;
+if (S.kickFormat === '{user} sent {amount} Kicks. {message}') S.kickFormat = DEFAULTS.kickFormat;
+const params = new URLSearchParams(location.search + '&' + location.hash.slice(1));
+if (params.has('overlay')) document.body.classList.add('overlay');
+
+function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+function save() { store(STORE, JSON.stringify(S)); }
+
+const SE_VOICES = ['Brian', 'Amy', 'Emma', 'Geraint', 'Russell', 'Nicole', 'Joey', 'Justin', 'Matthew', 'Ivy', 'Joanna', 'Kendra', 'Kimberly', 'Salli', 'Raveena'];
+$$('.seVoice').forEach(sel => SE_VOICES.forEach(v => sel.add(new Option(v, v))));
+
+/* Brian is a British English man. These are the closest free voices, best first:
+   Edge: "Microsoft Ryan/Thomas Online (Natural)"; Chrome: "Google UK English Male"; Windows UK pack: "Microsoft George". */
+const BRIAN_LIKE = [/\bBrian\b/i, /\bRyan\b.*Natural/i, /\bThomas\b.*Natural/i, /Google UK English Male/i, /\bGeorge\b/i, /\bRyan\b/i, /\bThomas\b/i, /\bDaniel\b/i, /en-gb-x-(rjs|gbd|gbb)/i, /\bOliver\b|\bArthur\b|\bElliot\b|\bAlfie\b|\bNoah\b|\bEthan\b/i];
+const isUK = v => /en[-_]GB/i.test(v.lang);
+function brianLike(voices) {
+  for (const re of BRIAN_LIKE) { const v = voices.find(v => isUK(v) && re.test(v.name)); if (v) return v; }
+  return null;
+}
+function pickVoice() {
+  const voices = speechSynthesis.getVoices();
+  return (S.browserVoice && voices.find(v => v.name === S.browserVoice)) || brianLike(voices) || voices.find(isUK) || null;
+}
+function fillBrowserVoices() {
+  const sel = $('#browserVoice'), voices = speechSynthesis.getVoices();
+  const auto = brianLike(voices);
+  sel.innerHTML = '';
+  sel.add(new Option('Auto: British male like Brian' + (auto ? ` (${auto.name.replace(/^Microsoft |Online \(Natural\)| - English.*$/g, '').trim()})` : ''), ''));
+  // British voices first, then the rest.
+  [...voices].sort((a, b) => isUK(b) - isUK(a)).forEach(v => sel.add(new Option(`${isUK(v) ? '🇬🇧 ' : ''}${v.name} (${v.lang})`, v.name)));
+  sel.value = S.browserVoice;
+  const info = $('#voiceInfo');
+  if (auto) info.textContent = 'Using ' + (pickVoice() || auto).name + '.';
+  else info.innerHTML = '<b style="color:#ffd48a">This browser has no British male voice.</b> Open the page in Microsoft Edge (voice "Ryan", closest to Brian) or Google Chrome ("Google UK English Male").';
+}
+if ('speechSynthesis' in window) { fillBrowserVoices(); speechSynthesis.onvoiceschanged = fillBrowserVoices; }
+
+const RECONNECT_KEYS = ['twitch', 'kick', 'twitchOn', 'kickOn', 'kickChannelId', 'kickChatroomId', 'kickKey', 'kickCluster'];
+function bindSettings() {
+  $$('[data-key]').forEach(el => {
+    const k = el.dataset.key;
+    if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+    const ev = (el.type === 'range' || el.type === 'checkbox' || el.tagName === 'SELECT') ? 'input' : 'change';
+    el.addEventListener(ev, () => {
+      let v = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.type === 'range') ? Number(el.value) : el.value.trim();
+      if (k === 'twitch' || k === 'kick') v = v.replace(/\/+$/, '').replace(/^.*\//, '').toLowerCase().replace(k === 'twitch' ? /[^a-z0-9_]/g : /[^a-z0-9_-]/g, '');
+      if (k === 'kick') { S.kickChannelId = ''; S.kickChatroomId = ''; }
+      S[k] = v; save(); refreshUI();
+      if (RECONNECT_KEYS.includes(k)) connectAll();
+      if ((k === 'engine' || k === 'piperVoice' || k === 'seToken') && (S.engine === 'piper' || (S.engine === 'se' && !seKey())) && isLeader) preparePiper(S.piperVoice).catch(() => {});
+    });
+  });
+}
+function refreshUI() {
+  $$('[data-key]').forEach(el => { if (document.activeElement !== el) { if (el.type === 'checkbox') el.checked = !!S[el.dataset.key]; else el.value = S[el.dataset.key]; } });
+  $('#volVal').textContent = S.volume;
+  $('#rateVal').textContent = Number(S.rate || 1).toFixed(2);
+  $('#seVoices').style.display = S.engine === 'se' ? '' : 'none';
+  showSeStatus();
+  $('#piperLabel').textContent = S.engine === 'se' ? 'Backup voice (used until your token is set, or if Brian fails)' : 'Voice';
+  $('#piperBox').style.display = S.engine === 'piper' || S.engine === 'se' ? '' : 'none';
+  if (currentAudio) currentAudio.volume = S.volume / 100;
+}
+
+/* ---------- log ---------- */
+const logLines = []; let logPending = false;
+function log(msg) {
+  logLines.unshift(`[${new Date().toLocaleTimeString()}] ${String(msg).slice(0, 300)}`);
+  if (logLines.length > 200) logLines.length = 200;
+  if (!logPending) { logPending = true; setTimeout(() => { logPending = false; $('#log').textContent = logLines.join('\n'); }, 100); }
+}
+function setStatus(which, state, text) {
+  $(which === 'twitch' ? '#twDot' : '#kkDot').className = 'dot ' + state;
+  $(which === 'twitch' ? '#twStatus' : '#kkStatus').textContent = text;
+}
+
+/* ---------- queue ---------- */
+let queue = [], played = [], current = null, paused = false, waiting = false;
+let stopCurrent = null, currentAudio = null, uid = 0;
+let playToken = 0, deadline = 0, waitingSince = 0;
+let isLeader = false, restoredOnce = false;   // see "only one copy speaks" below   // playToken: which play is current; deadline: when the watchdog steps in
+
+function enqueue(item, front = false) {
+  item.id = ++uid; item.t = item.t || Date.now();
+  if (front) queue.unshift(item); else queue.push(item);
+  render(); playNext();
+}
+
+/* The queue is saved on every change, so a refresh, crash or OBS restart doesn't lose paid messages. */
+let persistTimer = null;
+function persist() {
+  if (!isLeader) return;   // a standby copy must not overwrite the real queue
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    const keep = (current ? [current] : []).concat(queue).slice(0, 5000)
+      .map(({ platform, user, amount, gift, message, t }) => ({ platform, user, amount, gift, message, t }));
+    store(QSTORE, JSON.stringify(keep));
+  }, 300);
+}
+function restoreQueue() {
+  let saved; try { saved = JSON.parse(load(QSTORE) || '[]'); } catch { saved = []; }
+  if (!Array.isArray(saved)) return;
+  saved = saved.filter(x => x && typeof x === 'object' && ['twitch', 'kick', 'manual'].includes(x.platform));
+  if (!saved.length) return;
+  saved.forEach(x => { x.id = ++uid; queue.push(x); });
+  log(`Picked up ${saved.length} message(s) that were still waiting from last time`);
+}
+
+function listsOf(s) { return String(s || '').split(/[,\n]/).map(x => x.trim().toLowerCase()).filter(Boolean); }
+
+function cleanMessage(item) {
+  let m = String(item.message || '');
+  if (item.platform === 'kick') m = m.replace(/\[emote:\d+:[^\]]*\]/g, ' ');
+  if (item.platform === 'twitch' && S.stripCheermotes) m = stripCheermotes(m, item.amount);
+  if (S.stripLinks) m = m.replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ').replace(/\b[\w-]+\.(?:com|net|org|tv|gg|io|co|ly|me|xyz)(?:\/\S*)?\b/gi, ' ');
+  if (S.stripRepeats) m = m.replace(/(.)\1{3,}/g, '$1$1$1');
+  const banned = listsOf(S.bannedWords);
+  if (banned.length) {
+    const re = new RegExp('\\b(?:' + banned.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\w*', 'gi');
+    m = m.replace(re, 'beep');
+  }
+  m = m.replace(/\s+/g, ' ').trim();
+  if (m.length > S.maxChars) m = m.slice(0, S.maxChars).replace(/\s\S*$/, '') + '…';
+  return m;
+}
+
+const CHEER_PREFIXES = 'cheer|doodlecheer|biblethump|cheerwhal|corgo|uni|showlove|party|seemsgood|pride|kappa|frankerz|heyguys|dansgame|elegiggle|trihard|kreygasm|4head|swiftrage|notlikethis|failfish|vohiyo|pjsalt|mrdestructoid|bday|ripcheer|shamrock|bitboss|streamlabs|muxy|holidaycheer|goal|anon|charity|hypecheer|sweetcheer|bleedpurple|pogchamp';
+function stripCheermotes(m, bits) {
+  // Channel-made cheermotes have any prefix, so if all "word123" tokens add up to the bits sent, they are the cheermotes.
+  const toks = m.match(/\b[a-z][a-z0-9]*?\d+\b/gi) || [];
+  const sum = toks.reduce((a, t) => a + Number(t.match(/\d+$/)[0]), 0);
+  if (toks.length && sum === Number(bits)) toks.forEach(t => { m = m.replace(new RegExp('\\b' + t + '\\b'), ' '); });
+  return m.replace(new RegExp(`\\b(?:${CHEER_PREFIXES})\\d+\\b`, 'gi'), ' ');
+}
+
+function speechText(item) {
+  const msg = cleanMessage(item);
+  const fmt = item.platform === 'twitch' ? S.twitchFormat : item.platform === 'kick' ? S.kickFormat : '{message}';
+  return fmt.replace(/\{user\}/gi, item.user || '').replace(/\{amount\}/gi, item.amount ?? '')
+    .replace(/\{gift\}/gi, item.gift || '').replace(/\{message\}/gi, msg)
+    .replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+/* Speaking time can never exceed this, whatever the voice engine does (a frozen voice is the #1 way TTS queues die). */
+function safetyLimitMs(text) {
+  const est = 15000 + text.length * 130 / Math.max(0.5, S.rate || 1) + (S.engine !== 'browser' ? 35000 : 0);
+  return S.maxSeconds > 0 ? Math.min(est, S.maxSeconds * 1000 + 1500) : est;
+}
+
+async function playNext() {
+  if (current || paused || waiting || !queue.length || needsUnlock || !isLeader) return;
+  const token = ++playToken;
+  current = queue.shift();
+  let result = 'error', item = current;
+  try {
+    render();
+    const text = speechText(item);
+    deadline = Date.now() + safetyLimitMs(text) + 2000;
+    let timer = null;
+    if (S.maxSeconds > 0) timer = setTimeout(() => { if (token === playToken && stopCurrent) stopCurrent(); }, S.maxSeconds * 1000);
+    if (S.chime) await chime();
+    if (token !== playToken) return;   // skipped or reset during the chime
+    result = text ? await speak(text, item) : 'skipped';
+    clearTimeout(timer);
+  } catch (e) {
+    log('Something went wrong while speaking, moving on: ' + (e && e.message));
+  }
+  if (token !== playToken) return;     // the watchdog already moved on
+  finishItem(item, result);
+}
+
+function finishItem(item, result) {
+  stopCurrent = null; currentAudio = null; deadline = 0; setBar(0);
+  if (result === 'blocked') {          // browser refused to play: put it back and wait for a click
+    queue.unshift(item); current = null; showUnlock(); render(); return;
+  }
+  played.unshift(item); played = played.slice(0, 25);
+  current = null;
+  waiting = true; waitingSince = Date.now(); render();
+  setTimeout(() => { waiting = false; playNext(); }, Math.min(30, Math.max(0, S.gap || 0)) * 1000);
+}
+
+let warnedNoToken = false;
+async function speak(text, item) {
+  // Brian first (when chosen), then Alan, then the browser's own voice: something always reads it.
+  if (S.engine === 'se') {
+    if (seKey()) {
+      const voice = item.platform === 'kick' ? S.kickVoice : S.twitchVoice;
+      const r = await speakSE(text, voice);
+      if (r !== 'error') return r;
+      log('Brian (StreamElements) failed for this message, Alan reads it instead');
+    } else if (!warnedNoToken) {
+      warnedNoToken = true; log('Brian needs your StreamElements JWT token (Voice settings). Alan reads messages until then.');
+    }
+  }
+  if (S.engine === 'se' || S.engine === 'piper') {
+    const r = await speakPiper(text);
+    if (r !== 'error') return r;
+    log('Alan failed for this message, using the browser voice instead');
+  }
+  const r = await speakBrowser(text, pickVoice());
+  if (r !== 'nostart') return r;
+  // The chosen voice never started (offline online-voice, broken voice pack…): try the computer's own voice once.
+  log('The voice didn\'t start, trying the computer\'s default voice');
+  const local = speechSynthesis.getVoices().find(v => v.localService && /^en/i.test(v.lang)) || null;
+  const r2 = await speakBrowser(text, local);
+  return r2 === 'nostart' ? 'error' : r2;
+}
+
+/* StreamElements' speech wants ?key=<authToken>, and authToken lives inside the JWT from the dashboard.
+   Accepts the whole JWT (also with "JWT"/"Bearer" in front) or the authToken itself. */
+function seKey() {
+  const raw = String(S.seToken || '').trim().replace(/^(jwt|bearer)[\s:-]*/i, '');
+  if (!raw) return '';
+  const parts = raw.split('.');
+  if (parts.length !== 3) return raw;   // already the authToken
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(decodeURIComponent(escape(atob(b64 + '='.repeat((4 - b64.length % 4) % 4)))));
+    return payload.authToken || '';
+  } catch { return ''; }
+}
+function showSeStatus() {
+  const e = $('#seStatus'); if (!e) return;
+  if (!S.seToken) e.innerHTML = '<b style="color:#ffd48a">No token yet: Alan is reading messages.</b>';
+  else if (!seKey()) e.innerHTML = '<b style="color:#ff8a8a">That doesn\'t look like the JWT token. Copy the one under "JWT Token" again.</b>';
+  else e.innerHTML = '<b style="color:#7be3a0">✓ Token looks right.</b> Click "Test Twitch cheer" to hear Brian.';
+}
+
+function withTimeout(p, ms, what) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' took too long')), ms))]);
+}
+
+/* ---------- built-in voice (Piper, runs inside the page) ----------
+   It makes a real audio file, so OBS hears it straight from the browser source ("Control audio via OBS").
+   The voice downloads once (~60 MB) and is then stored by the browser. Library pinned to one version. */
+const PIPER_LIB = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm';
+const PIPER_VOICES = [
+  ['en_GB-alan-medium', 'Alan: British man (closest to Brian)'],
+  ['en_GB-northern_english_male-medium', 'Northern English man'],
+  ['en_GB-semaine-medium', 'Semaine: British, expressive'],
+  ['en_GB-cori-high', 'Cori: British woman'],
+  ['en_GB-alba-medium', 'Alba: Scottish woman'],
+  ['en_US-ryan-high', 'Ryan: American man']
+];
+let piperLib = null;
+const piperReady = {};
+function setVoiceStatus(t) { const e = $('#piperStatus'); if (e) e.textContent = t; }
+function loadPiperLib() {
+  if (!piperLib) piperLib = import(PIPER_LIB).catch(e => { piperLib = null; throw e; });
+  return piperLib;
+}
+function preparePiper(voiceId) {
+  if (!piperReady[voiceId]) piperReady[voiceId] = (async () => {
+    const tts = await loadPiperLib();
+    const stored = await tts.stored().catch(() => []);
+    if (!stored.includes(voiceId)) {
+      log('Downloading the voice (one time, about 60 MB)…');
+      setVoiceStatus('Downloading voice… 0%');
+      await tts.download(voiceId, p => { if (p && p.total) setVoiceStatus(`Downloading voice… ${Math.round(p.loaded * 100 / p.total)}%`); });
+    }
+    setVoiceStatus('Loading voice…');
+    await tts.predict({ text: 'Ready.', voiceId });   // warm-up, so the first real message is quick
+    setVoiceStatus('✓ Voice ready: plays through OBS');
+    log('Voice ready');
+    return tts;
+  })().catch(e => {
+    delete piperReady[voiceId];
+    setVoiceStatus('✗ Voice failed to load, using the backup voice (see log)');
+    log('Built-in voice failed to load: ' + (e && e.message));
+    throw e;
+  });
+  return piperReady[voiceId];
+}
+// One message is turned into audio at a time; the next one is prepared while the current one plays.
+let piperChain = Promise.resolve();
+const piperCache = new Map();   // text -> promise of audio
+function piperAudio(text) {
+  const voiceId = S.piperVoice, key = voiceId + '|' + text;
+  if (!piperCache.has(key)) {
+    const job = piperChain.then(async () => {
+      const tts = await withTimeout(preparePiper(voiceId), 120000, 'Loading the voice');
+      return await withTimeout(tts.predict({ text, voiceId }), 30000, 'Making the audio');
+    });
+    piperChain = job.catch(() => {});
+    piperCache.set(key, job);
+    job.catch(() => piperCache.delete(key));
+    while (piperCache.size > 6) piperCache.delete(piperCache.keys().next().value);
+  }
+  return piperCache.get(key);
+}
+function prefetchNext() {
+  if (!queue.length || !(S.engine === 'piper' || (S.engine === 'se' && !seKey()))) return;
+  const t = speechText(queue[0]);
+  if (t) piperAudio(t).catch(() => {});
+}
+async function speakPiper(text) {
+  let skipped = false;
+  stopCurrent = () => { skipped = true; };
+  const key = S.piperVoice + '|' + text;
+  let wav;
+  try {
+    // If the voice is still downloading, don't hold the queue for long: the backup voice reads this one.
+    wav = await withTimeout(piperAudio(text), piperReady[S.piperVoice] && !/Download|Loading/.test(($('#piperStatus') || {}).textContent || '') ? 30000 : 15000, 'The voice');
+  } catch (e) {
+    if (skipped) return 'skipped';
+    log((e && e.message) || 'The voice failed');
+    return 'error';
+  } finally { piperCache.delete(key); }
+  if (skipped) return 'skipped';
+  prefetchNext();
+  return playBlob(URL.createObjectURL(wav), text);
+}
+
+async function speakSE(text, voice) {
+  const ctl = new AbortController();
+  let skipped = false;
+  stopCurrent = () => { skipped = true; ctl.abort(); };
+  const fetchTimer = setTimeout(() => ctl.abort(), 10000);   // a hung request mustn't hold the queue
+  let src;
+  try {
+    const r = await fetch('https://api.streamelements.com/kappa/v2/speech?voice=' + encodeURIComponent(voice) + '&text=' + encodeURIComponent(text)
+      + '&key=' + encodeURIComponent(seKey()), { signal: ctl.signal });
+    if (!r.ok) { log(`StreamElements said ${r.status}: ${(await r.text()).slice(0, 150)}` + (r.status === 401 || r.status === 403 ? ' (check the JWT token in Voice settings)' : '')); return 'error'; }
+    src = URL.createObjectURL(await r.blob());
+  } catch (e) {
+    if (skipped) return 'skipped';
+    log('StreamElements request failed: ' + (e.name === 'AbortError' ? 'took too long' : e.message));
+    return 'error';
+  } finally { clearTimeout(fetchTimer); }
+  if (skipped) { URL.revokeObjectURL(src); return 'skipped'; }
+  return playBlob(src, text);
+}
+
+// Plays an audio file through the page, which is what OBS captures from a browser source.
+function playBlob(src, text) {
+  return new Promise(resolve => {
+    const a = new Audio(src);
+    a.volume = S.volume / 100;
+    a.playbackRate = Math.min(2, Math.max(0.5, S.rate || 1));
+    currentAudio = a;
+    let done = false;
+    const finish = r => { if (done) return; done = true; clearTimeout(hardStop); try { a.pause(); a.removeAttribute('src'); a.load(); } catch {} URL.revokeObjectURL(src); setBar(0); resolve(r); };
+    const hardStop = setTimeout(() => finish('done'), safetyLimitMs(text));
+    a.onended = () => finish('done');
+    a.onerror = () => finish('error');
+    a.ontimeupdate = () => { if (a.duration) setBar(a.currentTime / a.duration); };
+    stopCurrent = () => finish('skipped');
+    a.play().catch(e => finish(e.name === 'NotAllowedError' ? 'blocked' : 'error'));
+  });
+}
+
+let liveUtterance = null;   // held on purpose: Chrome can garbage-collect an utterance and never fire its end event
+function speakBrowser(text, voice) {
+  return new Promise(resolve => {
+    if (!('speechSynthesis' in window)) return resolve('error');
+    // (cancel only when needed: cancel-then-speak right away can swallow the new line in Chrome)
+    try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch {}
+    const u = liveUtterance = new SpeechSynthesisUtterance(text);
+    u.volume = S.volume / 100;
+    u.rate = Math.min(2, Math.max(0.5, S.rate || 1));
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
+    let done = false, started = false, keep = null;
+    const finish = r => {
+      if (done) return; done = true;
+      clearInterval(keep); clearTimeout(startTimer); clearTimeout(hardStop);
+      if (r !== 'done') { try { speechSynthesis.cancel(); } catch {} }
+      if (liveUtterance === u) liveUtterance = null;
+      setBar(0); resolve(r);
+    };
+    u.onstart = () => { started = true; };
+    u.onend = () => finish('done');
+    u.onerror = e => finish(started || e.error === 'interrupted' || e.error === 'canceled' ? 'done' : 'nostart');
+    stopCurrent = () => finish('skipped');
+    // A voice that never starts, or never ends, can't hang the queue.
+    const startTimer = setTimeout(() => { if (!started && !speechSynthesis.speaking) finish('nostart'); }, 7000);
+    const hardStop = setTimeout(() => finish('done'), safetyLimitMs(text));
+    // Chrome's Google voices cut out after ~15 s unless nudged (Edge voices don't need it and dislike it).
+    if (voice && /^Google/i.test(voice.name)) keep = setInterval(() => { if (speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
+    speechSynthesis.speak(u);
+  });
+}
+
+let actx = null;
+function chime() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') return Promise.resolve();
+    const now = actx.currentTime, vol = 0.18 * S.volume / 100;
+    [[880, 0], [1318.5, 0.12]].forEach(([f, d]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, now + d); g.gain.linearRampToValueAtTime(vol, now + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, now + d + 0.35);
+      o.connect(g).connect(actx.destination); o.start(now + d); o.stop(now + d + 0.4);
+    });
+    return new Promise(r => setTimeout(r, 450));
+  } catch { return Promise.resolve(); }
+}
+
+/* ---------- controls ---------- */
+function skip() {
+  if (!current) return;
+  if (stopCurrent) stopCurrent();
+  else { const it = current; ++playToken; finishItem(it, 'skipped'); }   // e.g. during the chime
+}
+function togglePause() { paused = !paused; render(); if (!paused) playNext(); }
+function replayLast() { const last = current || played[0]; if (last) enqueue({ ...last, t: Date.now() }, true); }
+function clearQueue() { queue = []; render(); }
+
+$('#skipBtn').onclick = skip;
+$('#pauseBtn').onclick = togglePause;
+$('#replayBtn').onclick = replayLast;
+$('#clearBtn').onclick = clearQueue;
+$('#reconnectBtn').onclick = () => connectAll();
+$('#overlayToggle').onclick = () => document.body.classList.remove('overlay');
+$('#resetBtn').onclick = () => { if (confirm('Reset every setting to its default?')) { S = { ...DEFAULTS }; save(); refreshUI(); connectAll(); } };
+/* Links carry your whole setup (#cfg=…), so they work the same on any PC, phone or OBS without setting anything up there. */
+function copySetupLink(overlay) {
+  const diff = {};
+  for (const k in S) if (S[k] !== DEFAULTS[k] && !['kickChannelId', 'kickChatroomId'].includes(k)) diff[k] = S[k];
+  const link = location.href.split(/[?#]/)[0] + (overlay ? '?overlay=1' : '') + '#cfg=' + encodeURIComponent(JSON.stringify(diff));
+  const where = location.protocol === 'file:'
+    ? ' ⚠ This page is opened from a file, so this link only works on this PC. Put the page online to get a link that works everywhere.'
+    : '';
+  const done = () => { $('#copyHint').textContent = (overlay
+    ? 'Copied. In OBS: Sources → + → Browser → paste as the URL. To skip, right-click the source → Interact, or let mods use !skiptts.'
+    : 'Copied. Open it on any PC or phone: it starts with these same settings.') + (S.seToken ? ' It contains your StreamElements token, so don\'t share it.' : '') + where; };
+  const fallback = () => { prompt('Copy this link:', link); done(); };
+  try { navigator.clipboard.writeText(link).then(done, fallback); } catch { fallback(); }
+}
+$('#copyLinkBtn').onclick = () => copySetupLink(true);
+$('#copyCtlBtn').onclick = () => copySetupLink(false);
+const SAMPLE_NAMES = ['NightOwl', 'pixel_pete', 'GGsOnly', 'SaltyMango', 'xXSniperXx', 'quietlurker'];
+const SAMPLE_MSGS = ['Let\'s go! You got this!', 'Cheer100 hype hype hype', 'first time catching the stream live, love it', 'do the dance again pls', ''];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+$('#testTw').onclick = () => { const amt = pick([100, 250, 500, 1000]); enqueue({ platform: 'twitch', user: pick(SAMPLE_NAMES), amount: amt, message: pick(SAMPLE_MSGS).replace('Cheer100', 'Cheer' + amt) }); };
+$('#testKk').onclick = () => enqueue({ platform: 'kick', user: pick(SAMPLE_NAMES), amount: pick([10, 50, 100, 500]), gift: pick(['Hell Yeah', 'Full Send', 'Rage Quit']), message: pick(SAMPLE_MSGS).replace('Cheer100 ', '') });
+const say = () => { const t = $('#sayText').value.trim(); if (t) { enqueue({ platform: 'manual', user: 'You', message: t }); $('#sayText').value = ''; } };
+$('#sayBtn').onclick = say;
+$('#sayText').addEventListener('keydown', e => { if (e.key === 'Enter') say(); });
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 's') skip(); else if (k === 'p') togglePause(); else if (k === 'r') replayLast();
+});
+
+/* Browsers (not OBS) block sound until the page is clicked once. */
+let needsUnlock = false;
+function showUnlock() { needsUnlock = true; $('#unlock').hidden = false; }
+let primedSpeech = false;
+function unlock() {
+  $('#unlock').hidden = true;
+  // Phones (iPhone especially) only allow speech after it has been started once from a tap.
+  if (!primedSpeech && 'speechSynthesis' in window) { primedSpeech = true; try { const p = new SpeechSynthesisUtterance(' '); p.volume = 0; if (!speechSynthesis.speaking) speechSynthesis.speak(p); } catch {} }
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch {}
+  if (needsUnlock) { needsUnlock = false; playNext(); }
+}
+document.addEventListener('pointerdown', unlock);
+document.addEventListener('keydown', unlock);
+// Only a hint up front; the queue is held back only if a play is actually refused.
+if (!window.obsstudio && !(navigator.userActivation && navigator.userActivation.hasBeenActive)) $('#unlock').hidden = false;
+
+/* ---------- rendering ---------- */
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function amountText(it) { return it.platform === 'twitch' ? `${it.amount} bits` : it.platform === 'kick' ? `${it.amount} Kicks${it.gift ? ' · ' + it.gift : ''}` : ''; }
+function tagEl(p) { return el('span', 'tag ' + p, p === 'manual' ? 'You' : p); }
+
+function itemRow(it, buttons) {
+  const row = el('div', 'item ' + it.platform);
+  row.append(tagEl(it.platform));
+  const mid = el('div');
+  const top = el('div'); top.append(el('span', 'who', it.user || ''), el('span', 'amt', amountText(it)));
+  mid.append(top);
+  const m = cleanMessage(it); if (m) mid.append(el('div', 'msg', m));
+  row.append(mid);
+  const b = el('div', 'btns'); buttons.forEach(x => b.append(x)); row.append(b);
+  return row;
+}
+function btn(label, title, fn) { const b = el('button', 'small', label); b.title = title; b.onclick = fn; return b; }
+
+// Screen updates are batched, so a flood of messages costs one redraw instead of thousands.
+let renderPending = false;
+function render() {
+  if (renderPending) return;
+  renderPending = true;
+  setTimeout(() => { renderPending = false; try { drawNow(); } catch (e) { log('Screen update failed (recovered): ' + e.message); } }, 50);
+}
+function drawNow() {
+  const now = $('#now');
+  now.className = 'now ' + (current ? current.platform : 'is-idle');
+  now.querySelectorAll(':not(.bar)').forEach(n => n.remove());
+  if (current) {
+    const head = el('div', 'head');
+    head.append(tagEl(current.platform), el('span', 'who', current.user || ''), el('span', 'amt', amountText(current)));
+    now.prepend(head);
+    const m = cleanMessage(current); if (m) head.after(el('div', 'body', m));
+  } else {
+    now.prepend(el('div', 'idle', paused ? 'Queue paused. Press Resume to continue.' : 'Nothing playing. Waiting for bits or Kicks…'));
+  }
+  $('#pauseBtn').innerHTML = paused ? '▶ Resume queue <span class="kbd">P</span>' : '⏸ Pause queue <span class="kbd">P</span>';
+  $('#pauseBtn').classList.toggle('on', paused);
+  $('#queueCount').textContent = 'Queue: ' + queue.length + (paused ? ' (paused)' : '');
+  $('#queueSum').textContent = queue.length ? queue.length + ' waiting' : '';
+
+  const ql = $('#queueList'); ql.innerHTML = '';
+  if (!queue.length) ql.append(el('div', 'empty', 'Queue is empty.'));
+  // Draw at most 100 rows so a flood of thousands of messages can't freeze the page; all of them still get read.
+  queue.slice(0, 100).forEach((it, i) => ql.append(itemRow(it, [
+    ...(i > 0 ? [btn('⤒', 'Play next', () => { const j = queue.indexOf(it); if (j > 0) { queue.splice(j, 1); queue.unshift(it); render(); } })] : []),
+    btn('✕', 'Remove', () => { const j = queue.indexOf(it); if (j >= 0) { queue.splice(j, 1); render(); } })
+  ])));
+  if (queue.length > 100) ql.append(el('div', 'empty', `…and ${queue.length - 100} more`));
+  persist();
+
+  const hl = $('#historyList'); hl.innerHTML = '';
+  if (!played.length) hl.append(el('div', 'empty', 'Nothing yet.'));
+  played.forEach(it => hl.append(itemRow(it, [btn('↻', 'Play again', () => enqueue({ ...it }, true))])));
+}
+function setBar(f) { $('#bar').style.width = Math.min(100, f * 100) + '%'; }
+
+/* ---------- Twitch (anonymous read-only chat) ---------- */
+function safeSend(ws, data) { try { if (ws && ws.readyState === 1) ws.send(data); } catch {} }
+function dropSocket(ws) { if (!ws) return; ws.onclose = ws.onmessage = ws.onopen = ws.onerror = null; try { ws.close(); } catch {} }
+
+let tw = null, twRetry = 0, twTimer = null, twStartedAt = 0, lastTwAt = 0, twPingAt = 0;
+function connectTwitch() {
+  clearTimeout(twTimer);
+  dropSocket(tw); tw = null;
+  if (!S.twitch || !S.twitchOn) { setStatus('twitch', '', S.twitch ? 'Twitch: off' : 'Twitch: no channel'); return; }
+  const chan = S.twitch;
+  setStatus('twitch', 'connecting', 'Twitch: connecting…');
+  let ws;
+  try { ws = tw = new WebSocket('wss://irc-ws.chat.twitch.tv:443'); }
+  catch (e) { log('Twitch: could not open connection: ' + e.message); twTimer = setTimeout(connectTwitch, 10000); return; }
+  twStartedAt = lastTwAt = Date.now();
+  ws.onopen = () => {
+    lastTwAt = Date.now();
+    safeSend(ws, 'CAP REQ :twitch.tv/tags twitch.tv/commands');
+    safeSend(ws, 'PASS SCHMOOPIIE');
+    safeSend(ws, 'NICK justinfan' + Math.floor(10000 + Math.random() * 80000));
+    safeSend(ws, 'JOIN #' + chan);
+  };
+  ws.onmessage = e => {
+    if (tw !== ws) return;
+    lastTwAt = Date.now();
+    // One odd line must never stop the rest from being handled.
+    String(e.data).split('\r\n').forEach(line => { if (line) try { twLine(line, ws, chan); } catch (err) { log('Twitch: skipped a line it could not read (' + err.message + ')'); } });
+  };
+  ws.onclose = () => {
+    if (tw !== ws) return;
+    const wait = Math.min(30, 2 ** twRetry++);
+    setStatus('twitch', 'error', `Twitch: disconnected, retrying in ${wait}s`);
+    log(`Twitch connection closed, retrying in ${wait}s`);
+    twTimer = setTimeout(connectTwitch, wait * 1000);
+  };
+}
+function parseIrc(line) {
+  const msg = { tags: {}, prefix: '', command: '', params: [], trailing: '' };
+  let rest = line;
+  if (rest[0] === '@') {
+    const i = rest.indexOf(' ');
+    rest.slice(1, i).split(';').forEach(kv => {
+      const j = kv.indexOf('=');
+      msg.tags[kv.slice(0, j)] = kv.slice(j + 1).replace(/\\s/g, ' ').replace(/\\:/g, ';').replace(/\\\\/g, '\\');
+    });
+    rest = rest.slice(i + 1);
+  }
+  if (rest[0] === ':') { const i = rest.indexOf(' '); msg.prefix = rest.slice(1, i); rest = rest.slice(i + 1); }
+  const t = rest.indexOf(' :');
+  if (t >= 0) { msg.trailing = rest.slice(t + 2); rest = rest.slice(0, t); }
+  const parts = rest.split(' '); msg.command = parts[0]; msg.params = parts.slice(1);
+  return msg;
+}
+function twLine(line, ws, chan) {
+  const m = parseIrc(line);
+  if (m.command === 'PING') { safeSend(ws, 'PONG :' + (m.trailing || 'tmi.twitch.tv')); return; }
+  if (m.command === 'PONG') return;
+  if (m.command === 'RECONNECT') { log('Twitch asked to reconnect'); connectTwitch(); return; }
+  if (m.command === 'ROOMSTATE' || (m.command === 'JOIN' && m.prefix.startsWith('justinfan'))) {
+    twRetry = 0; setStatus('twitch', 'live', 'Twitch: #' + chan);
+    if (m.command === 'ROOMSTATE') log('Twitch: listening to #' + chan);
+    return;
+  }
+  if (m.command === 'NOTICE') { log('Twitch notice: ' + m.trailing); return; }
+  if (m.command !== 'PRIVMSG') return;
+  if (!m.tags.bits) {
+    const badges = (m.tags.badges || '').split(',').map(b => b.split('/')[0]);
+    if (m.tags.mod === '1') badges.push('moderator');
+    chatCommand('Twitch', m.tags['display-name'] || m.prefix.split('!')[0], badges, m.trailing);
+    return;
+  }
+  const bits = Number(m.tags.bits);
+  const user = m.tags['display-name'] || m.prefix.split('!')[0];
+  let text = m.trailing;
+  if (text.startsWith('\u0001ACTION ')) text = text.slice(8, -1);
+  log(`Twitch: ${user} cheered ${bits} bits`);
+  if (bits < S.minBits) return log(`  (below minimum of ${S.minBits}, not read)`);
+  if (listsOf(S.blockedUsers).includes(user.toLowerCase())) return log('  (ignored user)');
+  enqueue({ platform: 'twitch', user, amount: bits, message: text });
+}
+
+/* ---------- Kick (public chat feed) ---------- */
+let kk = null, kkRetry = 0, kkTimer = null, kkPing = null, kkGen = 0, kkStartedAt = 0, lastKkAt = 0;
+const kkSeen = new Map();
+async function connectKick() {
+  const gen = ++kkGen;   // a newer connect attempt cancels this one (no doubled sockets)
+  clearTimeout(kkTimer); clearInterval(kkPing);
+  dropSocket(kk); kk = null;
+  if (!S.kick || !S.kickOn) { setStatus('kick', '', S.kick ? 'Kick: off' : 'Kick: no channel'); return; }
+  const slug = S.kick;
+  setStatus('kick', 'connecting', 'Kick: looking up channel…');
+  let chan = S.kickChannelId, room = S.kickChatroomId;
+  if (!room) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(slug), { headers: { Accept: 'application/json' }, signal: ctl.signal });
+      if (r.status === 404) throw new Error('no Kick channel called "' + slug + '"');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (!d || !d.chatroom) throw new Error('no chatroom in reply');
+      chan = String(d.id); room = String(d.chatroom.id);
+      if (gen !== kkGen || S.kick !== slug) return;
+      S.kickChannelId = chan; S.kickChatroomId = room; save(); refreshUI();
+      log(`Kick: ${slug} is channel ${chan}, chatroom ${room}`);
+    } catch (e) {
+      if (gen !== kkGen) return;
+      setStatus('kick', 'error', 'Kick: lookup failed (see Advanced)');
+      log(`Kick: couldn't look up "${slug}" (${e.name === 'AbortError' ? 'took too long' : e.message}). Retrying in 30s, or enter the IDs under Advanced (Kick).`);
+      kkTimer = setTimeout(connectKick, 30000);
+      return;
+    } finally { clearTimeout(t); }
+  }
+  if (gen !== kkGen) return;
+  if (!chan) chan = room;
+  setStatus('kick', 'connecting', 'Kick: connecting…');
+  let ws;
+  try { ws = kk = new WebSocket(`wss://ws-${encodeURIComponent(S.kickCluster)}.pusher.com/app/${encodeURIComponent(S.kickKey)}?protocol=7&client=js&version=8.4.0-rc2&flash=false`); }
+  catch (e) { log('Kick: could not open connection: ' + e.message); kkTimer = setTimeout(connectKick, 10000); return; }
+  kkStartedAt = lastKkAt = Date.now();
+  const topics = [`chatrooms.${room}.v2`, `chatroom_${room}`, `channel.${chan}`, `channel_${chan}`];
+  ws.onmessage = e => {
+    if (kk !== ws) return;
+    lastKkAt = Date.now();
+    try { kickFrame(e, ws, topics, slug); } catch (err) { log('Kick: skipped an event it could not read (' + err.message + ')'); }
+  };
+  ws.onclose = () => {
+    clearInterval(kkPing);
+    if (kk !== ws) return;
+    const wait = Math.min(30, 2 ** kkRetry++);
+    setStatus('kick', 'error', `Kick: disconnected, retrying in ${wait}s`);
+    log(`Kick connection closed, retrying in ${wait}s`);
+    kkTimer = setTimeout(connectKick, wait * 1000);
+  };
+}
+function kickFrame(e, ws, topics, slug) {
+  {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event === 'pusher:connection_established') {
+      topics.forEach(c => safeSend(ws, JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: c } })));
+      clearInterval(kkPing);
+      kkPing = setInterval(() => safeSend(ws, '{"event":"pusher:ping","data":{}}'), 60000);
+      return;
+    }
+    if (m.event === 'pusher:ping') { safeSend(ws, '{"event":"pusher:pong","data":{}}'); return; }
+    if (m.event === 'pusher:pong') return;
+    if (m.event === 'pusher_internal:subscription_succeeded') {
+      if (m.channel === topics[0]) { kkRetry = 0; setStatus('kick', 'live', 'Kick: ' + slug); log('Kick: listening to ' + slug); }
+      return;
+    }
+    if (m.event === 'pusher:error') {
+      const msg = (m.data && m.data.message) || JSON.stringify(m.data);
+      log('Kick error: ' + msg + (/not in this cluster|app key/i.test(msg) ? ' — Kick may have changed its key; see Advanced (Kick).' : ''));
+      setStatus('kick', 'error', 'Kick: error (see log)');
+      return;
+    }
+    const name = String(m.event || '').replace(/^App\\Events\\/, '');
+    const data = typeof m.data === 'string' ? safeJSON(m.data) : m.data || {};
+    if (/^KicksGifted$/i.test(name)) kickGift(data);
+    else if (/^ChatMessage(Sent)?Event$/i.test(name) && m.channel === topics[0]) {
+      const s = data.sender || {}, ids = s.identity || {};
+      const badges = (ids.badges || []).map(b => String(b.type || b.text || '').toLowerCase());
+      chatCommand('Kick', s.username || '', badges, String(data.content || ''));
+    }
+  }
+}
+function kickGift(d) {
+  const sender = d.sender || d.user || {};
+  const user = sender.username || d.username || 'Someone';
+  const gift = d.gift || {};
+  const amount = Number(gift.amount ?? d.amount ?? d.kicks ?? 0) || 0;
+  const message = String(d.message ?? gift.message ?? '');
+  // The same gift can arrive on more than one of the subscribed feeds.
+  const key = d.gift_transaction_id || d.id || `${user}|${amount}|${message}`;
+  const nowT = Date.now();
+  for (const [k, t] of kkSeen) if (nowT - t > 30000) kkSeen.delete(k);
+  if (kkSeen.has(key)) return;
+  kkSeen.set(key, nowT);
+  log(`Kick: ${user} sent ${amount} Kicks${gift.name ? ' (' + gift.name + ')' : ''}`);
+  if (amount < S.minKicks) return log(`  (below minimum of ${S.minKicks}, not read)`);
+  if (listsOf(S.blockedUsers).includes(user.toLowerCase())) return log('  (ignored user)');
+  enqueue({ platform: 'kick', user, amount, gift: gift.name || '', message });
+}
+
+/* ---------- mod chat commands (!skiptts etc.) ---------- */
+let lastCmdSkipId = 0, lastCmdSkipAt = 0;
+function chatCommand(site, user, badges, text) {
+  if (!S.cmdsOn || !text) return;
+  const word = text.trim().split(/\s+/)[0].toLowerCase();
+  const cmds = { [String(S.cmdSkip).toLowerCase()]: 'skip', [String(S.cmdPause).toLowerCase()]: 'pause',
+                 [String(S.cmdResume).toLowerCase()]: 'resume', [String(S.cmdClear).toLowerCase()]: 'clear' };
+  delete cmds[''];
+  const action = cmds[word];
+  if (!action) return;
+  const u = String(user).toLowerCase();
+  const own = site === 'Twitch' ? S.twitch : S.kick;
+  const allowed = badges.includes('broadcaster') || badges.includes('moderator') || u === String(own).toLowerCase()
+    || (S.cmdVips && badges.includes('vip')) || listsOf(S.cmdUsers).includes(u);
+  if (!allowed) return log(`${site}: ${user} tried ${word} but isn't a mod`);
+  // Several mods often type !skiptts at once: only the first one within 3 s counts,
+  // and it only skips the message that was playing when it was typed.
+  if (action === 'skip') {
+    if (!current) return log(`${site}: ${user} used ${word} (nothing playing)`);
+    if (current.id === lastCmdSkipId || Date.now() - lastCmdSkipAt < 3000) return log(`${site}: ${user} used ${word} (already skipped)`);
+    lastCmdSkipId = current.id; lastCmdSkipAt = Date.now();
+  }
+  log(`${site}: ${user} used ${word}`);
+  if (action === 'skip') skip();
+  else if (action === 'pause') { if (!paused) togglePause(); }
+  else if (action === 'resume') { if (paused) togglePause(); }
+  else if (action === 'clear') { clearQueue(); skip(); }
+}
+
+function connectAll() { if (!isLeader) return; twRetry = 0; kkRetry = 0; connectTwitch(); connectKick(); }
+
+/* ---------- self-healing: every 3 s, fix anything stuck ---------- */
+function heal() {
+  if (!isLeader) return;
+  const now = Date.now();
+  if (current && deadline && now > deadline) {
+    log('A message got stuck, moving on');
+    const it = current; ++playToken;
+    try { speechSynthesis.cancel(); } catch {}
+    try { if (currentAudio) currentAudio.pause(); } catch {}
+    finishItem(it, 'done');
+  }
+  if (waiting && now - waitingSince > (Math.min(30, S.gap || 0) + 10) * 1000) waiting = false;
+  playNext();
+  if (tw && S.twitch && S.twitchOn) {
+    if (tw.readyState === 0 && now - twStartedAt > 20000) { log('Twitch: connecting took too long, trying again'); connectTwitch(); }
+    else if (tw.readyState === 1) {
+      const idle = now - lastTwAt;
+      if (idle > 60000 && now - twPingAt > 60000) { twPingAt = now; safeSend(tw, 'PING :keepalive'); }
+      if (idle > 150000) { log('Twitch went quiet, reconnecting'); connectTwitch(); }
+    }
+  }
+  if (kk && S.kick && S.kickOn) {
+    if (kk.readyState === 0 && now - kkStartedAt > 20000) { log('Kick: connecting took too long, trying again'); connectKick(); }
+    else if (kk.readyState === 1 && now - lastKkAt > 150000) { log('Kick went quiet, reconnecting'); connectKick(); }
+  }
+}
+setInterval(heal, 3000);
+window.addEventListener('online', () => { log('Internet is back, reconnecting'); connectAll(); });
+window.addEventListener('pageshow', e => { if (e.persisted) connectAll(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) heal(); });
+document.addEventListener('resume', () => connectAll());
+window.addEventListener('error', e => log('Page error (recovered): ' + e.message));
+window.addEventListener('unhandledrejection', e => log('Page error (recovered): ' + (e.reason && e.reason.message || e.reason)));
+
+/* ---------- only one copy speaks: a second tab/window of this page waits on standby ---------- */
+const LOCK = 'bitsKicksTTS-leader';
+function becomeLeader() {
+  isLeader = true; $('#standby').hidden = true;
+  if (!restoredOnce || !queue.length) { restoredOnce = true; restoreQueue(); }
+  render(); connectAll(); playNext();
+  if (S.engine === 'piper' || (S.engine === 'se' && !seKey())) preparePiper(S.piperVoice).catch(() => {});
+}
+function becomeStandby() {
+  isLeader = false; $('#standby').hidden = false;
+  ++playToken; ++kkGen;
+  try { speechSynthesis.cancel(); } catch {}
+  try { if (currentAudio) currentAudio.pause(); } catch {}
+  clearTimeout(twTimer); clearTimeout(kkTimer); clearInterval(kkPing);
+  dropSocket(tw); tw = null; dropSocket(kk); kk = null;
+  queue = []; current = null; stopCurrent = null; currentAudio = null;
+  setStatus('twitch', '', 'Twitch: standby'); setStatus('kick', '', 'Kick: standby');
+  render();
+}
+const holdForever = () => new Promise(() => {});
+function waitForLead(steal) {
+  navigator.locks.request(LOCK, steal ? { steal: true } : {}, () => { becomeLeader(); return holdForever(); })
+    .catch(() => { becomeStandby(); waitForLead(false); });   // another copy took over: wait for our turn again
+}
+function startLeadership() {
+  if (!navigator.locks) { becomeLeader(); return; }   // old browser: just run
+  navigator.locks.request(LOCK, { ifAvailable: true }, lock => {
+    if (lock) { becomeLeader(); return holdForever(); }
+    becomeStandby(); waitForLead(false);
+  }).catch(() => { becomeStandby(); waitForLead(false); });
+}
+$('#takeOver').onclick = () => waitForLead(true);
+
+PIPER_VOICES.forEach(([id, name]) => $('#piperVoice').add(new Option(name, id)));
+bindSettings(); refreshUI(); render(); startLeadership();
+</script>
+</body>
+</html>
