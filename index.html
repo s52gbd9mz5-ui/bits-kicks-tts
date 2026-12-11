@@ -224,6 +224,10 @@
             <div><label>Resume</label><input type="text" data-key="cmdResume"></div>
             <div><label>Clear queue</label><input type="text" data-key="cmdClear"></div>
           </div>
+          <div class="row2">
+            <div><label>Test message (you and mods only)</label><input type="text" data-key="cmdTest"></div>
+            <div></div>
+          </div>
           <div class="hint">You (the broadcaster) and your mods can always use these. Leave a box empty to turn that command off.</div>
           <label class="check" style="margin-top:8px"><input type="checkbox" data-key="cmdVips"> VIPs can use them too</label>
           <label>Also allow these users (comma separated)</label>
@@ -273,7 +277,7 @@ const DEFAULTS = {
   kickFormat: '{user} cheered {amount}. {message}',
   maxChars: 0, maxSeconds: 0, gap: 1,
   stripLinks: true, stripCheermotes: true, stripRepeats: true, bannedWords: '', blockedUsers: '',
-  cmdsOn: true, cmdSkip: '!skiptts', cmdPause: '!pausetts', cmdResume: '!resumetts', cmdClear: '!cleartts', cmdVips: false, cmdUsers: '',
+  cmdsOn: true, cmdSkip: '!skiptts', cmdPause: '!pausetts', cmdResume: '!resumetts', cmdClear: '!cleartts', cmdTest: '!testtts', cmdVips: false, cmdUsers: '',
   kickChannelId: '', kickChatroomId: '', kickKey: '34bf7a0ff419a2a775b9', kickCluster: 'us2'
 };
 const STORE = 'bitsKicksTTS.settings', QSTORE = 'bitsKicksTTS.queue';
@@ -1059,20 +1063,32 @@ function kickGift(d) {
 }
 
 /* ---------- mod chat commands (!skiptts etc.) ---------- */
-let lastCmdSkipId = 0, lastCmdSkipAt = 0;
+let lastCmdSkipId = 0, lastCmdSkipAt = 0, lastCmdTestAt = 0;
 function chatCommand(site, user, badges, text) {
   if (!S.cmdsOn || !text) return;
   const word = text.trim().split(/\s+/)[0].toLowerCase();
   const cmds = { [String(S.cmdSkip).toLowerCase()]: 'skip', [String(S.cmdPause).toLowerCase()]: 'pause',
-                 [String(S.cmdResume).toLowerCase()]: 'resume', [String(S.cmdClear).toLowerCase()]: 'clear' };
+                 [String(S.cmdResume).toLowerCase()]: 'resume', [String(S.cmdClear).toLowerCase()]: 'clear', [String(S.cmdTest).toLowerCase()]: 'test' };
   delete cmds[''];
   const action = cmds[word];
   if (!action) return;
   const u = String(user).toLowerCase();
   const own = site === 'Twitch' ? S.twitch : S.kick;
-  const allowed = badges.includes('broadcaster') || badges.includes('moderator') || u === String(own).toLowerCase()
-    || (S.cmdVips && badges.includes('vip')) || listsOf(S.cmdUsers).includes(u);
+  const isModOrOwner = badges.includes('broadcaster') || badges.includes('moderator') || u === String(own).toLowerCase();
+  // !testtts is strictly you and your mods; the VIP / extra-users options only apply to the other commands.
+  const allowed = isModOrOwner || (action !== 'test' && ((S.cmdVips && badges.includes('vip')) || listsOf(S.cmdUsers).includes(u)));
   if (!allowed) return log(`${site}: ${user} tried ${word} but isn't a mod`);
+  // !testtts plays a test through this copy of the page (so through OBS when this is the OBS source).
+  // "!testtts some words" reads those words; at most one test every 5 s so it can't be spammed.
+  if (action === 'test') {
+    if (Date.now() - lastCmdTestAt < 5000) return log(`${site}: ${user} used ${word} (wait a few seconds between tests)`);
+    lastCmdTestAt = Date.now();
+    const words = text.trim().slice(word.length).trim();
+    log(`${site}: ${user} used ${word}`);
+    enqueue({ platform: site.toLowerCase(), user, amount: 100, gift: site === 'Kick' ? 'Test' : '',
+              message: words || 'This is a test of the text to speech.' });
+    return;
+  }
   // Several mods often type !skiptts at once: only the first one within 3 s counts,
   // and it only skips the message that was playing when it was typed.
   if (action === 'skip') {
