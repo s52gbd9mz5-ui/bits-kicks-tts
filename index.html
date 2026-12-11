@@ -194,9 +194,9 @@
           <input type="text" data-key="twitchFormat">
           <label>Kick format <span class="hint">({user} {amount} {gift} {message})</span></label>
           <input type="text" data-key="kickFormat">
-          <label class="check" style="margin-top:8px"><input type="checkbox" data-key="kickWaitMsg"> Kick: read the sender's next chat message with their Kicks</label>
+          <label class="check" style="margin-top:8px"><input type="checkbox" data-key="kickWaitMsg"> Kick: read the sender's chat message (just before or after their Kicks)</label>
           <div class="row2">
-            <div><label>Wait this long for that message (seconds)</label><input type="number" min="5" data-key="kickWaitSecs"></div>
+            <div><label>How close the message must be (seconds)</label><input type="number" min="5" data-key="kickWaitSecs"></div>
             <div></div>
           </div>
           <div class="row2">
@@ -1024,6 +1024,7 @@ async function connectKick() {
     kkTimer = setTimeout(connectKick, wait * 1000);
   };
 }
+const kkKnownEvents = new Set();
 function kickFrame(e, ws, topics, slug) {
   {
     let m; try { m = JSON.parse(e.data); } catch { return; }
@@ -1047,12 +1048,18 @@ function kickFrame(e, ws, topics, slug) {
     }
     const name = String(m.event || '').replace(/^App\\Events\\/, '');
     const data = typeof m.data === 'string' ? safeJSON(m.data) : m.data || {};
-    if (/^KicksGifted$/i.test(name)) kickGift(data);
-    else if (/^ChatMessage(Sent)?Event$/i.test(name) && m.channel === topics[0]) {
+    if (/kick/i.test(name) && /gift/i.test(name)) { log('Kick event ' + name + ': ' + JSON.stringify(data)); kickGift(data); }
+    else if (/^ChatMessage(Sent)?Event$/i.test(name)) {
+      if (m.channel !== topics[0]) return;
       const s = data.sender || {}, ids = s.identity || {};
       const badges = (ids.badges || []).map(b => String(b.type || b.text || '').toLowerCase());
-      kickChatForGift(s, data.content);
+      kickChat(s, data.content);
       chatCommand('Kick', s.username || '', badges, String(data.content || ''));
+    }
+    else if (name && !kkKnownEvents.has(name)) {
+      // Anything new from Kick is logged once (with its data) so a renamed gift event can be spotted.
+      kkKnownEvents.add(name);
+      log('Kick event ' + name + ': ' + JSON.stringify(data));
     }
   }
 }
@@ -1072,7 +1079,11 @@ function kickGift(d) {
   if (amount < S.minKicks) return log(`  (below minimum of ${S.minKicks}, not read)`);
   if (listsOf(S.blockedUsers).includes(user.toLowerCase())) return log('  (ignored user)');
   const item = { platform: 'kick', user, amount, gift: gift.name || '', message, t: Date.now() };
-  if (S.kickWaitMsg && !message.trim()) holdKickGift(item, sender.id);
+  if (S.kickWaitMsg && !message.trim()) {
+    const before = takeRecentKickMsg(user, sender.id);
+    if (before) { item.message = before; log(`  using ${user}'s message from just before`); enqueue(item); }
+    else holdKickGift(item, sender.id);
+  }
   else enqueue(item);
 }
 
@@ -1096,17 +1107,38 @@ function releaseKickGift(k, message) {
   else if (message === null) log(`Kick: no message from ${w.item.user}, reading their Kicks on their own`);
   enqueue(w.item);
 }
-function kickChatForGift(sender, content) {
-  if (!kickWaiting.size) return false;
+/* Each Kick chatter's latest message is remembered for a short while, so Kicks sent right after
+   a message are read with it. Used once, then forgotten. */
+const kickRecent = new Map();   // name (lowercase) -> { text, t, id }
+const kickWindowMs = () => Math.max(5, Number(S.kickWaitSecs) || 60) * 1000;
+function takeRecentKickMsg(user, senderId) {
+  const now = Date.now();
+  let key = String(user).toLowerCase();
+  if (!kickRecent.has(key) && senderId != null)
+    for (const [k, r] of kickRecent) if (r.id && r.id === String(senderId)) { key = k; break; }
+  const r = kickRecent.get(key);
+  if (!r || now - r.t > kickWindowMs()) return '';
+  kickRecent.delete(key);
+  return r.text;
+}
+function kickChat(sender, content) {
   const name = String(sender.username || '').toLowerCase();
-  let key = kickWaiting.has(name) ? name : '';
-  if (!key && sender.id != null) for (const [k, w] of kickWaiting) if (w.senderId && w.senderId === String(sender.id)) key = k;
-  if (!key) return false;
   const text = String(content || '').trim();
-  if (!text || text.startsWith('!')) return false;   // a command isn't their message
-  log(`Kick: ${kickWaiting.get(key).item.user}'s message goes with their Kicks`);
-  releaseKickGift(key, text);
-  return true;
+  if (!name || !text || text.startsWith('!')) return false;   // a command isn't their message
+  // Kicks already waiting for this person's message → this is it.
+  if (kickWaiting.size) {
+    let key = kickWaiting.has(name) ? name : '';
+    if (!key && sender.id != null) for (const [k, w] of kickWaiting) if (w.senderId && w.senderId === String(sender.id)) key = k;
+    if (key) {
+      log(`Kick: ${kickWaiting.get(key).item.user}'s message goes with their Kicks`);
+      releaseKickGift(key, text);
+      return true;
+    }
+  }
+  const now = Date.now();
+  kickRecent.set(name, { text, t: now, id: sender.id != null ? String(sender.id) : '' });
+  if (kickRecent.size > 2000) for (const [k, r] of kickRecent) if (now - r.t > kickWindowMs()) kickRecent.delete(k);
+  return false;
 }
 
 /* ---------- mod chat commands (!skiptts etc.) ---------- */
