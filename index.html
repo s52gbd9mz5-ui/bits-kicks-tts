@@ -195,7 +195,7 @@
           <label>Kick format <span class="hint">({user} {amount} {gift} {message})</span></label>
           <input type="text" data-key="kickFormat">
           <div class="row2">
-            <div><label>Max message length (characters)</label><input type="number" min="10" data-key="maxChars"></div>
+            <div><label>Max message length (characters, 0 = no limit)</label><input type="number" min="0" data-key="maxChars"></div>
             <div><label>Auto-skip after (seconds, 0 = never)</label><input type="number" min="0" data-key="maxSeconds"></div>
           </div>
           <div class="row2">
@@ -204,7 +204,7 @@
           </div>
           <label class="check" style="margin-top:10px"><input type="checkbox" data-key="stripLinks"> Don't read links</label>
           <label class="check"><input type="checkbox" data-key="stripCheermotes"> Don't read cheer emotes (Cheer100 etc.)</label>
-          <label class="check"><input type="checkbox" data-key="stripRepeats"> Shorten spam (aaaaaaa → aaa)</label>
+          <label class="check"><input type="checkbox" data-key="stripRepeats"> Shorten spam to 3 (aaaaaaa → aaa, 😂😂😂😂😂 → 😂😂😂)</label>
           <label>Banned words (comma separated, replaced with "beep")</label>
           <textarea data-key="bannedWords" placeholder="word1, word2"></textarea>
           <label>Ignored users (comma separated)</label>
@@ -268,10 +268,10 @@ const $$ = s => [...document.querySelectorAll(s)];
 /* ---------- settings ---------- */
 const DEFAULTS = {
   twitch: '', kick: '', twitchOn: true, kickOn: true, minBits: 1, minKicks: 1,
-  engine: 'se', piperVoice: 'en_GB-alan-medium', settingsVersion: 3, seToken: '', twitchVoice: 'Brian', kickVoice: 'Brian', browserVoice: '', volume: 80, rate: 1, chime: true,
+  engine: 'se', piperVoice: 'en_GB-alan-medium', settingsVersion: 4, seToken: '', twitchVoice: 'Brian', kickVoice: 'Brian', browserVoice: '', volume: 80, rate: 1, chime: true,
   twitchFormat: '{user} cheered {amount}. {message}',
   kickFormat: '{user} cheered {amount}. {message}',
-  maxChars: 250, maxSeconds: 0, gap: 1,
+  maxChars: 0, maxSeconds: 0, gap: 1,
   stripLinks: true, stripCheermotes: true, stripRepeats: true, bannedWords: '', blockedUsers: '',
   cmdsOn: true, cmdSkip: '!skiptts', cmdPause: '!pausetts', cmdResume: '!resumetts', cmdClear: '!cleartts', cmdVips: false, cmdUsers: '',
   kickChannelId: '', kickChatroomId: '', kickKey: '34bf7a0ff419a2a775b9', kickCluster: 'us2'
@@ -290,6 +290,8 @@ if (hashCfg && load('bitsKicksTTS.appliedCfg') !== hashCfg) {
 }
 // Older versions saved the browser voice as the default; switch those once to the voice OBS can hear.
 if (!S.settingsVersion || S.settingsVersion < 3) { if (S.engine === 'browser' || S.engine === 'piper') S.engine = 'se'; S.settingsVersion = 3; }
+// v4: no length limit by default (the old default was 250).
+if (S.settingsVersion < 4) { if (S.maxChars === 250) S.maxChars = 0; S.settingsVersion = 4; }
 // Older versions of this page saved a different wording; move those to the new default.
 if (S.twitchFormat === '{user} cheered {amount} bits. {message}') S.twitchFormat = DEFAULTS.twitchFormat;
 if (S.kickFormat === '{user} sent {amount} Kicks. {message}') S.kickFormat = DEFAULTS.kickFormat;
@@ -406,15 +408,43 @@ function cleanMessage(item) {
   if (item.platform === 'kick') m = m.replace(/\[emote:\d+:[^\]]*\]/g, ' ');
   if (item.platform === 'twitch' && S.stripCheermotes) m = stripCheermotes(m, item.amount);
   if (S.stripLinks) m = m.replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ').replace(/\b[\w-]+\.(?:com|net|org|tv|gg|io|co|ly|me|xyz)(?:\/\S*)?\b/gi, ' ');
-  if (S.stripRepeats) m = m.replace(/(.)\1{3,}/g, '$1$1$1');
+  if (S.stripRepeats) m = shrinkSpam(m);
   const banned = listsOf(S.bannedWords);
   if (banned.length) {
     const re = new RegExp('\\b(?:' + banned.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\w*', 'gi');
     m = m.replace(re, 'beep');
   }
   m = m.replace(/\s+/g, ' ').trim();
-  if (m.length > S.maxChars) m = m.slice(0, S.maxChars).replace(/\s\S*$/, '') + '…';
+  if (S.maxChars > 0 && m.length > S.maxChars) m = m.slice(0, S.maxChars).replace(/\s\S*$/, '') + '…';
   return m;
+}
+
+/* Spam shrinks to 3: "aaaaaaa" → "aaa", "!!!!!!" → "!!!", and any run of emojis (same or mixed, with or without
+   spaces between them) → its first 3. Numbers are left alone so "1000000" stays a million.
+   Works on whole characters, so emojis with skin tones, flags or joined emojis are never cut in half. */
+const graphemeSplitter = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+function graphemes(s) { return graphemeSplitter ? Array.from(graphemeSplitter.segment(s), x => x.segment) : Array.from(s); }
+const isEmoji = g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
+const isSpace = g => /^\s+$/.test(g);
+function shrinkSpam(m) {
+  const gs = graphemes(m), out = [];
+  let emo = 0, last = null, same = 0;
+  for (let i = 0; i < gs.length; i++) {
+    const g = gs[i];
+    if (isSpace(g)) {
+      // a space between emojis doesn't end the emoji run; drop it if the run is being cut anyway
+      if (emo >= 3) { let j = i + 1; while (j < gs.length && isSpace(gs[j])) j++; if (j < gs.length && isEmoji(gs[j])) continue; }
+      out.push(g); last = null; same = 0;
+      continue;
+    }
+    if (isEmoji(g)) { emo++; last = null; same = 0; if (emo <= 3) out.push(g); continue; }
+    emo = 0;
+    if (/\d/.test(g)) { out.push(g); last = null; same = 0; continue; }
+    const key = g.toLowerCase();
+    if (key === last) same++; else { last = key; same = 1; }
+    if (same <= 3) out.push(g);
+  }
+  return out.join('');
 }
 
 const CHEER_PREFIXES = 'cheer|doodlecheer|biblethump|cheerwhal|corgo|uni|showlove|party|seemsgood|pride|kappa|frankerz|heyguys|dansgame|elegiggle|trihard|kreygasm|4head|swiftrage|notlikethis|failfish|vohiyo|pjsalt|mrdestructoid|bday|ripcheer|shamrock|bitboss|streamlabs|muxy|holidaycheer|goal|anon|charity|hypecheer|sweetcheer|bleedpurple|pogchamp';
@@ -605,24 +635,57 @@ async function speakPiper(text) {
   return playBlob(URL.createObjectURL(wav), text);
 }
 
+/* Long text is split into pieces at sentence or word breaks; each piece is fetched while the one before it
+   plays, so even a very long message plays back to back with no gap. */
+function splitText(t, max) {
+  const out = []; let rest = String(t).trim();
+  while (rest.length > max) {
+    let cut = Math.max(rest.lastIndexOf('. ', max), rest.lastIndexOf('! ', max), rest.lastIndexOf('? ', max));
+    if (cut < max * 0.4) cut = rest.lastIndexOf(' ', max); else cut += 1;
+    if (cut <= 0) { cut = max; if (/[\uD800-\uDBFF]/.test(rest.charAt(cut - 1))) cut--; }   // never cut an emoji in half
+    out.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
 async function speakSE(text, voice) {
-  const ctl = new AbortController();
+  const pieces = splitText(text, 250);
   let skipped = false;
-  stopCurrent = () => { skipped = true; ctl.abort(); };
-  const fetchTimer = setTimeout(() => ctl.abort(), 10000);   // a hung request mustn't hold the queue
-  let src;
-  try {
-    const r = await fetch('https://api.streamelements.com/kappa/v2/speech?voice=' + encodeURIComponent(voice) + '&text=' + encodeURIComponent(text)
-      + '&key=' + encodeURIComponent(seKey()), { signal: ctl.signal });
-    if (!r.ok) { log(`StreamElements said ${r.status}: ${(await r.text()).slice(0, 150)}` + (r.status === 401 || r.status === 403 ? ' (check the JWT token in Voice settings)' : '')); return 'error'; }
-    src = URL.createObjectURL(await r.blob());
-  } catch (e) {
-    if (skipped) return 'skipped';
-    log('StreamElements request failed: ' + (e.name === 'AbortError' ? 'took too long' : e.message));
-    return 'error';
-  } finally { clearTimeout(fetchTimer); }
-  if (skipped) { URL.revokeObjectURL(src); return 'skipped'; }
-  return playBlob(src, text);
+  const ctls = [];
+  const stopAll = () => { skipped = true; ctls.forEach(c => { try { c.abort(); } catch {} }); };
+  const fetchPiece = t => {
+    const ctl = new AbortController(); ctls.push(ctl);
+    const timer = setTimeout(() => ctl.abort(), 10000);   // a hung request mustn't hold the queue
+    return fetch('https://api.streamelements.com/kappa/v2/speech?voice=' + encodeURIComponent(voice) + '&text=' + encodeURIComponent(t)
+      + '&key=' + encodeURIComponent(seKey()), { signal: ctl.signal })
+      .then(async r => {
+        if (!r.ok) throw new Error(`StreamElements said ${r.status}: ${(await r.text()).slice(0, 150)}` + (r.status === 401 || r.status === 403 ? ' (check the JWT token in Voice settings)' : ''));
+        return URL.createObjectURL(await r.blob());
+      })
+      .finally(() => clearTimeout(timer));
+  };
+  // If Brian fails part-way through, Alan reads the rest instead of the message being cut off.
+  const rest = i => { log('Brian stopped part-way, Alan reads the rest'); return speakPiper(pieces.slice(i).join(' ')); };
+  stopCurrent = stopAll;
+  let next = fetchPiece(pieces[0]);
+  for (let i = 0; i < pieces.length; i++) {
+    let src;
+    try { src = await next; }
+    catch (e) {
+      if (skipped) return 'skipped';
+      log(e.name === 'AbortError' ? 'StreamElements took too long' : 'StreamElements request failed: ' + e.message);
+      return i === 0 ? 'error' : rest(i);
+    }
+    if (skipped) { URL.revokeObjectURL(src); return 'skipped'; }
+    if (i + 1 < pieces.length) { next = fetchPiece(pieces[i + 1]); next.catch(() => {}); }
+    const r = await playBlob(src, pieces[i]);
+    if (r === 'skipped' || skipped) { stopAll(); return 'skipped'; }
+    if (r === 'blocked') { stopAll(); return 'blocked'; }
+    if (r === 'error') { ctls.forEach(c => { try { c.abort(); } catch {} }); return i === 0 ? 'error' : rest(i); }
+    stopCurrent = stopAll;
+  }
+  return 'done';
 }
 
 // Plays an audio file through the page, which is what OBS captures from a browser source.
