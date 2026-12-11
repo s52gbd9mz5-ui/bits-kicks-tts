@@ -194,6 +194,11 @@
           <input type="text" data-key="twitchFormat">
           <label>Kick format <span class="hint">({user} {amount} {gift} {message})</span></label>
           <input type="text" data-key="kickFormat">
+          <label class="check" style="margin-top:8px"><input type="checkbox" data-key="kickWaitMsg"> Kick: read the sender's next chat message with their Kicks</label>
+          <div class="row2">
+            <div><label>Wait this long for that message (seconds)</label><input type="number" min="5" data-key="kickWaitSecs"></div>
+            <div></div>
+          </div>
           <div class="row2">
             <div><label>Max message length (characters, 0 = no limit)</label><input type="number" min="0" data-key="maxChars"></div>
             <div><label>Auto-skip after (seconds, 0 = never)</label><input type="number" min="0" data-key="maxSeconds"></div>
@@ -275,7 +280,7 @@ const DEFAULTS = {
   engine: 'se', piperVoice: 'en_GB-alan-medium', settingsVersion: 4, seToken: '', twitchVoice: 'Brian', kickVoice: 'Brian', browserVoice: '', volume: 80, rate: 1, chime: true,
   twitchFormat: '{user} cheered {amount}. {message}',
   kickFormat: '{user} cheered {amount}. {message}',
-  maxChars: 0, maxSeconds: 0, gap: 1,
+  maxChars: 0, maxSeconds: 0, gap: 1, kickWaitMsg: true, kickWaitSecs: 60,
   stripLinks: true, stripCheermotes: true, stripRepeats: true, bannedWords: '', blockedUsers: '',
   cmdsOn: true, cmdSkip: '!skiptts', cmdPause: '!pausetts', cmdResume: '!resumetts', cmdClear: '!cleartts', cmdTest: '!testtts', cmdVips: false, cmdUsers: '',
   kickChannelId: '', kickChatroomId: '', kickKey: '34bf7a0ff419a2a775b9', kickCluster: 'us2'
@@ -390,12 +395,18 @@ let persistTimer = null;
 function persist() {
   if (!isLeader) return;   // a standby copy must not overwrite the real queue
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    const keep = (current ? [current] : []).concat(queue).slice(0, 5000)
-      .map(({ platform, user, amount, gift, message, t }) => ({ platform, user, amount, gift, message, t }));
-    store(QSTORE, JSON.stringify(keep));
-  }, 300);
+  persistTimer = setTimeout(persistNow, 300);
 }
+function persistNow() {
+  if (!isLeader) return;
+  clearTimeout(persistTimer);
+  // Kicks still waiting for their message are saved too (they'd be read without it after a refresh).
+  const waitingGifts = Array.from(kickWaiting.values(), w => w.item);
+  const keep = (current ? [current] : []).concat(queue, waitingGifts).slice(0, 5000)
+    .map(({ platform, user, amount, gift, message, t }) => ({ platform, user, amount, gift, message, t }));
+  store(QSTORE, JSON.stringify(keep));
+}
+window.addEventListener('pagehide', persistNow);
 function restoreQueue() {
   let saved; try { saved = JSON.parse(load(QSTORE) || '[]'); } catch { saved = []; }
   if (!Array.isArray(saved)) return;
@@ -1040,6 +1051,7 @@ function kickFrame(e, ws, topics, slug) {
     else if (/^ChatMessage(Sent)?Event$/i.test(name) && m.channel === topics[0]) {
       const s = data.sender || {}, ids = s.identity || {};
       const badges = (ids.badges || []).map(b => String(b.type || b.text || '').toLowerCase());
+      kickChatForGift(s, data.content);
       chatCommand('Kick', s.username || '', badges, String(data.content || ''));
     }
   }
@@ -1059,7 +1071,42 @@ function kickGift(d) {
   log(`Kick: ${user} sent ${amount} Kicks${gift.name ? ' (' + gift.name + ')' : ''}`);
   if (amount < S.minKicks) return log(`  (below minimum of ${S.minKicks}, not read)`);
   if (listsOf(S.blockedUsers).includes(user.toLowerCase())) return log('  (ignored user)');
-  enqueue({ platform: 'kick', user, amount, gift: gift.name || '', message });
+  const item = { platform: 'kick', user, amount, gift: gift.name || '', message, t: Date.now() };
+  if (S.kickWaitMsg && !message.trim()) holdKickGift(item, sender.id);
+  else enqueue(item);
+}
+
+/* Kicks can't carry a message, so the sender's next chat message (within kickWaitSecs) is read with them.
+   No message in time → the Kicks are read on their own, so nothing waits forever. */
+const kickWaiting = new Map();   // sender's name (lowercase) -> { item, senderId, timer }
+function holdKickGift(item, senderId) {
+  const k = item.user.toLowerCase();
+  if (kickWaiting.has(k)) releaseKickGift(k, '');   // an earlier gift of theirs goes out without a message
+  const secs = Math.max(5, Number(S.kickWaitSecs) || 60);
+  const timer = setTimeout(() => releaseKickGift(k, null), secs * 1000);
+  kickWaiting.set(k, { item, senderId: senderId != null ? String(senderId) : '', timer });
+  log(`  waiting up to ${secs}s for ${item.user}'s message`);
+  persist();
+}
+function releaseKickGift(k, message) {
+  const w = kickWaiting.get(k);
+  if (!w) return;
+  clearTimeout(w.timer); kickWaiting.delete(k);
+  if (message) w.item.message = message;
+  else if (message === null) log(`Kick: no message from ${w.item.user}, reading their Kicks on their own`);
+  enqueue(w.item);
+}
+function kickChatForGift(sender, content) {
+  if (!kickWaiting.size) return false;
+  const name = String(sender.username || '').toLowerCase();
+  let key = kickWaiting.has(name) ? name : '';
+  if (!key && sender.id != null) for (const [k, w] of kickWaiting) if (w.senderId && w.senderId === String(sender.id)) key = k;
+  if (!key) return false;
+  const text = String(content || '').trim();
+  if (!text || text.startsWith('!')) return false;   // a command isn't their message
+  log(`Kick: ${kickWaiting.get(key).item.user}'s message goes with their Kicks`);
+  releaseKickGift(key, text);
+  return true;
 }
 
 /* ---------- mod chat commands (!skiptts etc.) ---------- */
@@ -1155,6 +1202,7 @@ function becomeStandby() {
   clearTimeout(twTimer); clearTimeout(kkTimer); clearInterval(kkPing);
   dropSocket(tw); tw = null; dropSocket(kk); kk = null;
   queue = []; current = null; stopCurrent = null; currentAudio = null;
+  kickWaiting.forEach(w => clearTimeout(w.timer)); kickWaiting.clear();
   setStatus('twitch', '', 'Twitch: standby'); setStatus('kick', '', 'Kick: standby');
   render();
 }
