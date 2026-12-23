@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sub Goal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@700&display=swap">
+<style>
+  :root { --text: #ffffff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #18181b; color: #efeff1; }
+  body.overlay { background: transparent; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px; }
+  body.overlay .wrap { padding: 10px; max-width: none; }
+  /* just the numbers, e.g. 593/600 */
+  .goal { font: 700 64px/1.3 Nunito, "Segoe UI", sans-serif; color: var(--text); text-shadow: rgb(0,0,0) 1px 1px 1px; white-space: pre; font-variant-numeric: tabular-nums; }
+  /* setup */
+  .card { background: #1f1f23; border: 1px solid #333; border-radius: 10px; padding: 16px; margin-top: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: #adadb8; margin: 10px 0 4px; }
+  input[type=text], input[type=number] { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #444; background: #0e0e10; color: #fff; font-size: 14px; }
+  input[type=color] { width: 60px; height: 34px; border: none; background: none; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .check { display: flex; gap: 8px; align-items: center; color: #efeff1; font-size: 14px; margin-top: 10px; }
+  button { background: #9146ff; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; margin: 4px 4px 0 0; }
+  button.grey { background: #3a3a3d; }
+  #log { font-family: Consolas, monospace; font-size: 12px; max-height: 200px; overflow: auto; white-space: pre-wrap; color: #adadb8; }
+  #status { font-size: 13px; margin-top: 8px; color: #adadb8; }
+  .hint { font-size: 12px; color: #adadb8; margin-top: 6px; }
+  body.overlay .setup { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="goal" id="nums">0/600</div>
+
+  <div class="setup">
+    <div id="status">Not connected</div>
+    <div id="sync" class="hint"></div>
+    <div class="card">
+      <h2>Setup</h2>
+      <label>Twitch channel</label><input type="text" data-key="channel" placeholder="yourchannel">
+      <div class="row">
+        <div><label>Current sub count</label><input type="number" min="0" data-key="count"></div>
+        <div><label>Goal</label><input type="number" min="1" data-key="goal"></div>
+      </div>
+      <label>Text before the numbers (leave empty for none)</label><input type="text" data-key="before" placeholder="Subs:">
+      <div class="hint">For the real count: the streamer clicks this once and signs in with Twitch (goes to decapi.me, a free third-party service).</div>
+      <button class="grey" id="signIn">Sign in for the real sub count</button>
+      <div style="margin-top:12px">
+        <button class="grey" id="minus">−1</button><button class="grey" id="plusBtn">+1</button>
+        <button class="grey" id="testGift">Test: 5 gifted subs</button>
+        <button id="copyLink">Copy OBS link</button>
+      </div>
+      <div class="hint">Paste the copied link into an OBS Browser Source (width 800, height 110). To fix the number later, a mod or you can type !setsubs 250 or !setgoal 300 in Twitch chat.</div>
+    </div>
+    <details class="card"><summary>More options</summary>
+      <label>Text colour</label><input type="color" data-key="textColor">
+      <label class="check"><input type="checkbox" data-key="countResubs"> Count resubs too (leave off for a live sub count: they're already in it)</label>
+      <label class="check"><input type="checkbox" data-key="autoRaise"> When the goal is reached, raise it automatically</label>
+      <label>Raise it by</label><input type="number" min="1" data-key="raiseBy">
+      <label class="check"><input type="checkbox" data-key="cmdsOn"> Chat commands (you and your mods)</label>
+      <div class="hint"><b>!setsubs 250</b> sets the count · <b>!addsubs 5</b> / <b>!addsubs -2</b> adds or removes · <b>!setgoal 300</b> sets the goal · <b>!sublabel Subs:</b> changes the text before the numbers (nothing after it removes the text)</div>
+    </details>
+    <details class="card"><summary>Log</summary><div id="log"></div></details>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const OVERLAY = /[?&]overlay=1/.test(location.search);
+if (OVERLAY) document.body.classList.add('overlay');
+const STORE = 'subGoal.settings';
+const DEFAULTS = { channel: '', count: 0, goal: 600, before: '', textColor: '#ffffff',
+  countResubs: false, autoRaise: false, raiseBy: 50, cmdsOn: true };
+const load = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const store = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+let S = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(load(STORE) || '{}'); } catch { return {}; } })());
+
+// Settings carried in the link (#cfg=...) are applied once per distinct link, so later changes stick.
+(() => {
+  const m = location.hash.match(/cfg=([^&]+)/);
+  if (!m) return;
+  try {
+    const raw = decodeURIComponent(m[1]);
+    if (load('subGoal.appliedCfg') !== raw) { Object.assign(S, JSON.parse(raw)); store('subGoal.appliedCfg', raw); }
+  } catch {}
+})();
+const save = () => store(STORE, JSON.stringify(S));
+save();
+
+const logLines = [];
+function log(m) {
+  logLines.push(new Date().toLocaleTimeString() + '  ' + m);
+  if (logLines.length > 200) logLines.shift();
+  const el = $('#log'); if (el) { el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight; }
+}
+
+/* ---------- display ---------- */
+// The number on screen climbs one at a time, so a 10-sub gift is seen as ten +1s.
+let shown = null, tickTimer = null;
+function tick() {
+  const gap = S.count - shown;
+  if (shown === null || gap < 0 || gap > 200) shown = S.count;   // first draw, corrections and big jumps: straight there
+  else if (gap > 0 && !tickTimer) {
+    shown++;
+    tickTimer = setTimeout(() => { tickTimer = null; tick(); }, 300);   // the next +1 waits its turn
+  }
+  const before = String(S.before || '').trim();
+  $('#nums').textContent = `${before ? before + ' ' : ''}${shown}/${S.goal}`;
+}
+function draw() {
+  document.documentElement.style.setProperty('--text', S.textColor);
+  tick();
+  document.querySelectorAll('[data-key]').forEach(el => {
+    if (document.activeElement === el) return;
+    if (el.type === 'checkbox') el.checked = !!S[el.dataset.key]; else el.value = S[el.dataset.key];
+  });
+}
+/* ---------- counting ---------- */
+function addSubs(n, why) {
+  n = Math.trunc(Number(n) || 0);
+  if (!n) return;
+  S.count = Math.max(0, S.count + n);
+  if (n > 0) lastSubAt = Date.now();
+  if (S.autoRaise && S.raiseBy > 0) while (S.count >= S.goal) S.goal += Number(S.raiseBy);
+  save(); draw();
+  log(`${why}: ${n > 0 ? '+' : ''}${n} → ${S.count}`);
+}
+/* The real count, from DecAPI, once the streamer has signed in there. Checked every minute.
+   Twitch's number can lag behind chat, so a lower number is only believed when no sub came in for 3 minutes. */
+let lastSubAt = 0;
+function applyRealCount(n, now) {
+  if (n === S.count) return;
+  if (n < S.count && now - lastSubAt < 180000) return;
+  setCount(n, 'Twitch');
+}
+let syncState = '';
+async function syncCount() {
+  const ch = String(S.channel || '').trim().toLowerCase().replace(/^#/, '');
+  if (!/^\w+$/.test(ch)) return;
+  let state;
+  try {
+    const r = await fetch('https://decapi.me/twitch/subcount/' + ch, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
+    const t = (await r.text()).trim();
+    if (ch !== String(S.channel || '').trim().toLowerCase().replace(/^#/, '')) return;   // channel changed meanwhile
+    if (r.ok && /^\d+$/.test(t)) { state = 'Real sub count: connected'; applyRealCount(Number(t), Date.now()); }
+    else state = /authenticate/i.test(t) ? 'Real sub count: the streamer needs to sign in (button below). Using the typed number for now.' : 'Real sub count: unavailable right now, still counting live subs';
+  } catch { state = 'Real sub count: could not check, still counting live subs'; }
+  if (state !== syncState) { syncState = state; log(state); }
+  $('#sync').textContent = state;
+}
+function setCount(n, why) { S.count = Math.max(0, Math.trunc(n)); save(); draw(); log(`${why}: count set to ${S.count}`); }
+function setGoal(n, why) { if (n > 0) { S.goal = Math.trunc(n); save(); draw(); log(`${why}: goal set to ${S.goal}`); } }
+
+/* ---------- Twitch chat (anonymous, read-only) ---------- */
+function parseIrc(line) {
+  const out = { tags: {}, prefix: '', command: '', params: [] };
+  let rest = line;
+  if (rest[0] === '@') { const i = rest.indexOf(' '); rest.slice(1, i).split(';').forEach(kv => { const j = kv.indexOf('='); out.tags[kv.slice(0, j)] = (kv.slice(j + 1) || '').replace(/\\s/g, ' ').replace(/\\:/g, ';').replace(/\\\\/g, '\\'); }); rest = rest.slice(i + 1); }
+  if (rest[0] === ':') { const i = rest.indexOf(' '); out.prefix = rest.slice(1, i); rest = rest.slice(i + 1); }
+  const t = rest.indexOf(' :');
+  const head = t >= 0 ? rest.slice(0, t) : rest;
+  const parts = head.split(' ');
+  out.command = parts[0]; out.params = parts.slice(1);
+  if (t >= 0) out.params.push(rest.slice(t + 2));
+  return out;
+}
+const seenMsg = new Map();
+function handleLine(line, send) {
+  if (line.startsWith('PING')) { send('PONG :tmi.twitch.tv'); return; }
+  const m = parseIrc(line);
+  if (m.command === 'USERNOTICE') {
+    const id = m.tags.id; if (id) { if (seenMsg.has(id)) return; seenMsg.set(id, Date.now()); if (seenMsg.size > 500) seenMsg.delete(seenMsg.keys().next().value); }
+    const type = m.tags['msg-id'], who = m.tags['display-name'] || m.tags.login || 'Someone';
+    // Each gifted sub arrives as its own "subgift" notice (a 10-sub gift = 10 notices), so the
+    // "submysterygift" summary is ignored to avoid counting it twice.
+    if (type === 'sub') addSubs(1, `${who} subscribed`);
+    else if (type === 'resub') { if (S.countResubs) addSubs(1, `${who} resubscribed`); else log(`${who} resubscribed (resubs not counted)`); }
+    else if (type === 'subgift' || type === 'anonsubgift') addSubs(1, `${who} gifted a sub to ${m.tags['msg-param-recipient-display-name'] || 'someone'}`);
+    else if (type === 'submysterygift' || type === 'anonsubmysterygift') log(`${who} is gifting ${m.tags['msg-param-mass-gift-count'] || '?'} subs`);
+    else if (type === 'giftpaidupgrade' || type === 'anongiftpaidupgrade' || type === 'primepaidupgrade') log(`${who} continued their sub (not counted, already a sub)`);
+    return;
+  }
+  if (m.command === 'PRIVMSG' && S.cmdsOn) {
+    const text = (m.params[1] || '').trim(), word = text.split(/\s+/)[0].toLowerCase();
+    if (!['!setsubs', '!addsubs', '!setgoal', '!sublabel'].includes(word)) return;
+    const badges = m.tags.badges || '', user = m.tags['display-name'] || '';
+    const ok = /(^|,)(broadcaster|moderator)\//.test(badges) || m.tags.mod === '1';
+    if (!ok) return log(`${user} tried ${word} but isn't a mod`);
+    if (word === '!sublabel') { S.before = text.slice(word.length).trim().slice(0, 60); save(); draw(); return log(`${user}: text before set to "${S.before}"`); }
+    const n = parseInt(text.split(/\s+/)[1], 10);
+    if (!Number.isFinite(n)) return log(`${user}: ${word} needs a number`);
+    if (word === '!setsubs') setCount(n, user);
+    else if (word === '!addsubs') addSubs(n, user);
+    else setGoal(n, user);
+  }
+}
+
+let ws = null, retry = 0, lastAt = 0, reconnectTimer = null, gen = 0;
+function setStatus(t) { const el = $('#status'); if (el) el.textContent = t; }
+function connect() {
+  const g = ++gen;
+  clearTimeout(reconnectTimer);
+  try { if (ws) { ws.onclose = null; ws.close(); } } catch {}
+  ws = null;
+  const ch = String(S.channel || '').trim().toLowerCase().replace(/^#/, '');
+  if (!ch) { setStatus('Enter your Twitch channel'); return; }
+  setStatus('Connecting to ' + ch + '…');
+  const sock = new WebSocket('wss://irc-ws.chat.twitch.tv:443'); ws = sock;
+  const send = t => { try { sock.readyState === 1 && sock.send(t); } catch {} };
+  sock.onopen = () => {
+    send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+    send('NICK justinfan' + Math.floor(10000 + Math.random() * 80000));
+    send('JOIN #' + ch);
+  };
+  sock.onmessage = e => {
+    if (g !== gen) return;
+    lastAt = Date.now();
+    String(e.data).split('\r\n').forEach(l => {
+      if (!l) return;
+      try {
+        if (/ JOIN #/.test(l) || / 366 /.test(l)) { if (retry || !/Watching/.test($('#status')?.textContent || '')) { setStatus('Watching #' + ch + ' for subs'); log('Connected to #' + ch); } retry = 0; }
+        handleLine(l, send);
+      } catch (err) { log('Skipped a bad line: ' + err.message); }
+    });
+  };
+  sock.onclose = () => {
+    if (g !== gen) return;
+    const wait = Math.min(30000, 1000 * 2 ** retry++);
+    setStatus(`Disconnected, retrying in ${Math.round(wait / 1000)}s`);
+    reconnectTimer = setTimeout(connect, wait);
+  };
+  sock.onerror = () => {};
+  lastAt = Date.now();
+}
+// Self-healing: if chat goes quiet for too long, ping, then reconnect.
+setInterval(syncCount, 60000);
+setInterval(() => {
+  if (!ws) return;
+  const idle = Date.now() - lastAt;
+  if (idle > 150000) { log('Chat went quiet, reconnecting'); connect(); }
+  else if (idle > 60000 && ws.readyState === 1) { try { ws.send('PING :keepalive'); } catch {} }
+}, 5000);
+window.addEventListener('online', connect);
+// Another copy (or OBS Interact) changed the numbers → follow them.
+window.addEventListener('storage', e => { if (e.key === STORE) { try { const old = S.channel; S = Object.assign({}, DEFAULTS, JSON.parse(e.newValue || '{}')); draw(); if (S.channel !== old) connect(); } catch {} } });
+
+/* ---------- setup controls ---------- */
+document.querySelectorAll('[data-key]').forEach(el => {
+  const k = el.dataset.key;
+  el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
+    if (el.type === 'checkbox') S[k] = el.checked;
+    else if (el.type === 'number') { const v = Number(el.value); if (el.value === '' || !Number.isFinite(v)) return; S[k] = v; }
+    else S[k] = el.value;
+    save(); draw();
+  });
+  if (k === 'channel') el.addEventListener('change', () => { connect(); syncCount(); });
+});
+$('#signIn').onclick = () => window.open('https://decapi.me/auth/twitch?redirect=subcount&scopes=channel:read:subscriptions+user:read:email', '_blank', 'noopener');
+$('#minus').onclick = () => addSubs(-1, 'Manual');
+$('#plusBtn').onclick = () => addSubs(1, 'Manual');
+$('#testGift').onclick = () => { const goalBefore = S.goal; setTimeout(() => { S.goal = goalBefore; addSubs(-5, 'Test over'); }, 4000); for (let i = 0; i < 5; i++) handleLine(`@msg-id=subgift;display-name=TestGifter;msg-param-recipient-display-name=Viewer${i};id=test${Date.now()}${i} :tmi.twitch.tv USERNOTICE #test`, () => {}); };
+$('#copyLink').onclick = async () => {
+  const diff = {};
+  for (const k in DEFAULTS) if (S[k] !== DEFAULTS[k]) diff[k] = S[k];
+  const url = location.href.split(/[?#]/)[0] + '?overlay=1#cfg=' + encodeURIComponent(JSON.stringify(diff));
+  try { await navigator.clipboard.writeText(url); log('OBS link copied'); }
+  catch { prompt('Copy this link:', url); }
+  if (location.protocol === 'file:') log('Note: this is a file on this PC; use the online link for OBS.');
+};
+
+draw();
+connect();
+syncCount();
+</script>
+</body>
+</html>
